@@ -11,12 +11,16 @@
 # ============================================================
 [ "$(id -u)" = "0" ] || { echo "Запустите от root"; exit 1; }
 
-REPO="https://github.com/saitkul/tspu-class-test/releases/latest/download"
+REPO="https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64"
 PKG="luci-app-tspu-test"
-VER="3.1"
-ARCH="aarch64_cortex-a53"
+VER="3.2"
+case "$(uname -m)" in
+    x86_64|amd64) ARCH="x86_64" ;;
+    aarch64|arm64) ARCH="aarch64_cortex-a53" ;;
+    *) ARCH="aarch64_cortex-a53" ;;
+esac
 IPK_NAME="${PKG}_${VER}_${ARCH}.ipk"
-APK_NAME="${PKG}-${VER}.apk"
+APK_NAME="${PKG}_${VER}_${ARCH}.apk"
 SUMS_NAME="SHA256SUMS.txt"
 DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 

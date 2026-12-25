@@ -347,7 +347,7 @@ do_diag_dns() {
 		diag_dns_line "$DDH"
 	done
 	YBD=/usr/share/tspu-test/ttcore
-	DNODE=$(tr -d '\r' < "$YBD/nodes.txt" 2>/dev/null | grep -m1 -E '^([A-Za-z0-9]+---)?sn-[A-Za-z0-9.-]+\.googlevideo\.com$')
+	DNODE=$(tr -d '\r' "$YBD/nodes.txt" 2>/dev/null | grep -m1 -E '^([A-Za-z0-9]+---)?sn-[A-Za-z0-9.-]+\.googlevideo\.com$')
 	if [ -n "$DNODE" ]; then
 		echo
 		echo "Текущий узел из Подбора:"
@@ -4225,7 +4225,11 @@ case "${1:-}" in
 		do_status
 		;;
 	log)
-		cat "$RUNLOG" 2>/dev/null
+		case "${2:-}" in
+			'')          cat "$RUNLOG" 2>/dev/null ;;
+			*[!0-9]*)   cat "$RUNLOG" 2>/dev/null ;;
+			*)          tail -n "$2" "$RUNLOG" 2>/dev/null ;;
+		esac
 		;;
 	clearlog)
 		: > "$RUNLOG" 2>/dev/null

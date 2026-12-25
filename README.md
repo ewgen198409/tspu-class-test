@@ -6,7 +6,7 @@
 
 | | Продукт | Платформа | Актуальная версия |
 |---|---|---|---|
-| 🧰 | **LuCI-приложение для роутера** — тест, транспорт-диагностика, подбор узлов, генератор стратегий | OpenWrt 23.05/24.x (ipk), 25.x (apk), aarch64 | [**v3.1**](https://github.com/saitkul/tspu-class-test/releases/latest) — Latest |
+| 🧰 | **LuCI-приложение для роутера** — тест, транспорт-диагностика, подбор узлов, генератор стратегий | OpenWrt 23.05/24.x (ipk), 25.x (apk), **x86_64** (полный) | [**v3.2-x86_64**](https://github.com/ewgen198409/tspu-class-test/releases/tag/v3.2-x86_64) |
 | 💻 | **Клиенты для ПК** — тест с компьютера, пакет на роутер не нужен | Windows / Linux / macOS | [**v3.1.0-clients**](https://github.com/saitkul/tspu-class-test/releases/tag/v3.1.0-clients) |
 
 > 📚 **Полное руководство (PDF)** — в карточке релиза: установка, каждая вкладка со скриншотами, типовые сценарии, диагностика и FAQ, словарь терминов.
@@ -22,29 +22,40 @@
 
 ---
 
-## Установка
+## Установка (OpenWrt x86_64, версия 3.2)
 
-**OpenWrt 23.05 / 24.x (opkg)** — через SSH:
+**Автоматически** (`install.sh` сам определит opkg/apk, скачает пакет из релиза `v3.2-x86_64` и проверит SHA-256 по `SHA256SUMS.txt`):
 ```sh
-curl -L -o /tmp/tspu3.ipk https://github.com/saitkul/tspu-class-test/releases/latest/download/luci-app-tspu-test_3.1_aarch64_cortex-a53.ipk
+curl -fsSL https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64/install.sh -o /tmp/install.sh && sh /tmp/install.sh
+```
+
+**Вручную — OpenWrt 23.05 / 24.x (opkg):**
+```sh
+curl -fL -o /tmp/tspu3.ipk https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64/luci-app-tspu-test_3.2_x86_64.ipk
 opkg install --force-reinstall /tmp/tspu3.ipk
 ```
 
-**OpenWrt 25.x (apk)** — через SSH:
+**Вручную — OpenWrt 25.x (apk):**
 ```sh
-curl -L -o /tmp/tspu3.apk https://github.com/saitkul/tspu-class-test/releases/latest/download/luci-app-tspu-test-3.1.apk
+curl -fL -o /tmp/tspu3.apk https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64/luci-app-tspu-test_3.2_x86_64.apk
 apk add --allow-untrusted --force-non-repository /tmp/tspu3.apk
 ```
 
 *(загрузку по URL напрямую opkg/apk не умеют — сначала curl в /tmp, затем установка локального файла; curl входит в зависимости приложения. Альтернатива без терминала: Система → Пакеты → загрузить пакет)*
 
-> Пакет содержит ELF-бинарники `utlscurl`/`ytsniff` для **aarch64** (RouteRich AX3000 и подобные). На других архитектурах соберите из исходников или используйте только CLI-часть.
+**Удаление:**
+```sh
+curl -fsSL https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64/uninstall.sh -o /tmp/uninstall.sh && sh /tmp/uninstall.sh
+```
+Либо через менеджер пакетов: `opkg remove luci-app-tspu-test` (24.x) или `apk del luci-app-tspu-test` (25.x). Скрипт `uninstall.sh` дополнительно останавливает фоновые инструменты, снимает GGC-ремап, возвращает Zapret2 и чистит `/tmp/tspu_*`.
 
-> **Описание и размер в LuCI.** В control-файле пакета есть `Description` и `Installed-Size` (≈2,5 МБ архив, ≈2,9 МБ после установки), они видны в LuCI 25.x (apk). В LuCI 24.10 менеджер пакетов (opkg-lede) для **установленного локального** пакета не выводит эти поля из `/usr/lib/opkg/status` — поэтому в «Система → Пакеты» строки «Размер» и «Описание» могут быть пустыми. Это ограничение LuCI 24.10, а не отсутствие метаданных; описание и размер также показаны в заголовке вкладки «ТСПУ тест».
+> Полная сборка для **x86_64** (3.2) содержит статические ELF `utlscurl`/`ytsniff` для amd64 (исходники в `tools/`, сборка `bash build_x86_64.sh`), сжатые UPX. Все вкладки работают, включая «Подбор», uTLS-профили и GGC-live. Оригинальный aarch64-релиз автора — в [saitkul/tspu-class-test](https://github.com/saitkul/tspu-class-test/releases/tag/v3.2).
 
-Обновление с 3.0 — обычная переустановка с `--force-reinstall`; конфиг Zapret2 и профиль отпечатка сохраняются. После установки выйдите из LuCI и войдите заново (или Ctrl+F5). Панель: **Службы → TSPU test**.
+> **Описание и размер в LuCI.** В control-файле пакета есть `Description` и `Installed-Size` (≈2,6 МБ архив, ≈3,1 МБ после установки), они видны в LuCI 25.x (apk). В LuCI 24.10 менеджер пакетов (opkg-lede) для **установленного локального** пакета не выводит эти поля из `/usr/lib/opkg/status` — поэтому в «Система → Пакеты» строки «Размер» и «Описание» могут быть пустыми. Это ограничение LuCI 24.10, а не отсутствие метаданных; описание и размер также показаны в заголовке вкладки «ТСПУ тест».
 
-**Требования:** Zapret2 установленный и работающий (приложение останавливает его только на время теста и возвращает обратно); ~2,5 МБ места на роутере (пакет ~2,4 МБ — Go-бинарники utlscurl/ytsniff для отпечатка браузера и поиска узлов сжаты UPX).
+Обновление с 3.0/3.1 — обычная переустановка с `--force-reinstall`; конфиг Zapret2 и профиль отпечатка сохраняются. После установки выйдите из LuCI и войдите заново (или Ctrl+F5). Панель: **Службы → TSPU test**.
+
+**Требования:** Zapret2 установленный и работающий (приложение останавливает его только на время теста и возвращает обратно); ~3,2 МБ места на роутере (пакет ~2,6 МБ — Go-бинарники utlscurl/ytsniff для отпечатка браузера и поиска узлов сжаты UPX).
 
 ---
 

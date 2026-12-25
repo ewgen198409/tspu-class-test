@@ -24,19 +24,19 @@ SRC = ROOT / "src"
 DIST = ROOT / "dist"
 
 PKG = "luci-app-tspu-test"
-VER = "3.1"
+VER = "3.2"
 REL = ""
-# В пакете лежат ELF-бинарники utlscurl/ytsniff для aarch64: Architecture: all
-# позволял opkg поставить пакет на любую архитектуру, где они не запустятся.
-ARCH = os.environ.get("TSPU_IPK_ARCH", "aarch64_cortex-a53")
-# Фиксированные имена ассетов, на которые рассчитан install.sh (aarch64).
-IPK_NAME = f"{PKG}_{VER}_aarch64_cortex-a53.ipk"
-APK_NAME = f"{PKG}-{VER}.apk"
+# В пакете лежат статические ELF-бинарники utlscurl/ytsniff для x86_64
+# (исходники в tools/utlscurl и tools/ytsniff): пакет архитектурно привязан.
+ARCH = os.environ.get("TSPU_IPK_ARCH", "x86_64")
+# Фиксированные имена ассетов, на которые рассчитан install.sh (x86_64).
+IPK_NAME = f"{PKG}_{VER}_x86_64.ipk"
+APK_NAME = f"{PKG}_{VER}_x86_64.apk"
 MAINTAINER = "tspu-class-test community"
 DESC = ("TSPU test - определение класса ТСПУ провайдера для Zapret2: тест "
         "механик, генератор и валидатор стратегий, подбор под реальные узлы "
         "YouTube, транспортная диагностика, GGC-live-монитор, профили отпечатков "
-        "и проверка устройств. Версия 3.1.")
+        "и проверка устройств. Версия 3.2.")
 
 warn = []
 ok = []
@@ -383,7 +383,7 @@ def check_static():
                     if line.strip() and not line.lstrip().startswith("#"))
         if ncand < 9:
             w(f"ttcore/candidates.txt: всего {ncand} стратегий (ожидалось 11)")
-    inst = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+    inst = (ROOT / "install.sh").read_text(encoding="utf-8")
     for marker in ("SHA256SUMS.txt", "verify_pkg", "sha256sum",
                    "IPK_NAME=", "APK_NAME=", '"$REPO/$NAME"'):
         if marker not in inst:
@@ -655,8 +655,8 @@ def build():
           "Соберите на Linux/WSL: bash build_apk.sh <data-dir> <outdir> — скрипт в dist.")
 
     # ---------- install.sh / uninstall.sh ----------
-    install = ROOT / "scripts" / "install.sh"
-    uninstall = ROOT / "scripts" / "uninstall.sh"
+    install = ROOT / "install.sh"
+    uninstall = ROOT / "uninstall.sh"
     for src, dst in ((install, DIST / "install.sh"), (uninstall, DIST / "uninstall.sh")):
         dst.write_bytes(src.read_bytes())
         good(f"скопирован {dst.name}")
