@@ -14,11 +14,8 @@
 REPO="https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64"
 PKG="luci-app-tspu-test"
 VER="3.2"
-case "$(uname -m)" in
-    x86_64|amd64) ARCH="x86_64" ;;
-    aarch64|arm64) ARCH="aarch64_cortex-a53" ;;
-    *) ARCH="aarch64_cortex-a53" ;;
-esac
+# Релиз v3.2-x86_64 собирается только для x86_64
+ARCH="x86_64"
 IPK_NAME="${PKG}_${VER}_${ARCH}.ipk"
 APK_NAME="${PKG}_${VER}_${ARCH}.apk"
 SUMS_NAME="SHA256SUMS.txt"
