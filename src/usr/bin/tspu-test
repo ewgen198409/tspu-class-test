@@ -129,7 +129,7 @@ doh_resolve_a() {
 }
 
 scan_busy() {
-	pid_alive || val_alive || yt_alive || tr_alive
+	pid_alive || pgrep -f '[t]spu-test _run' >/dev/null 2>&1 || val_alive || yt_alive || tr_alive
 }
 
 run_bg() {
@@ -985,6 +985,7 @@ do_start() {
 	# 4-й аргумент (ipv6-проба) подставляется в строку sh -c - только литерал 0/1
 	case "${4:-0}" in 1|ipv6) IP6=ipv6 ;; *) IP6=0 ;; esac
 	if pid_alive; then echo "state=running"; exit 0; fi
+	if pgrep -f '[t]spu-test _run' >/dev/null 2>&1; then echo "state=running"; exit 0; fi
 	# Тест, валидатор, подбор (ttcore/ytsniff) и транспорт останавливают Zapret2 -
 	# параллельно они ломают друг другу nfqueue/правила и состояние службы
 	if val_alive; then echo "state=error msg=идёт валидация - дождитесь её окончания"; exit 1; fi
@@ -1278,6 +1279,8 @@ END {
     }
     if (st == "") {
       if (fl != "" || sl != "") V[p] = "не определён (нестабильно/медленно) - повторите с ожиданием 8 с и повторами 5"
+      else if (PC == "ipdrop") V[p] = "не определён (0 успехов) — узел закрыт АДРЕСНО (IP-блок: TCP 443 не поднимается)"
+      else if (PC == "sni") V[p] = "не определён (0 успехов) — узел SNI-класса (TCP есть, TLS не завершён — SNI-фильтр/зависание)"
       else V[p] = "не определён (не прошло ни одной строки)"
     } else if (dis != "" && spl != "") {
       V[p] = "L0-: нарезка пробивает и без фейков, хватит простого разреза (строки" cut ")"
@@ -1321,7 +1324,11 @@ END {
     if (index(st " ", " 33 ") > 0) cl = cl " 33"
     if (cl != "") nt = nt "Клон-фейк (строки" cl ") прошёл: фейк с КЛОНИРОВАННЫМ ClientHello клиента не отсекается по содержимому - сильный фулинг там, где голый и стандартный фейк детектируются. "
     if (index(st " ", " 34 ") > 0) nt = nt "Send-эхо (строка 34) прошла: неизменённые копии hello дошли до сервера, а мёртвые сегменты стали шумом для DPI. "
-    if (st == "" && fl == "" && sl == "") nt = nt "Ни одна строка не прошла. Если первый прогон этого домена был зелёным, а живой поток умирал через 5-15 с - ТСПУ АДАПТИВНЫЙ: он разогрет реальным трафиком и режет соединения с узлом независимо от стратегии. Подождите 5-10 минут (охлаждение) и повторите - зелёный результат может вернуться. "
+    if (st == "" && fl == "" && sl == "") {
+      if (PC == "sni") nt = nt "0 успехов, но TCP до узла есть — это SNI-фильтр/зависание TLS, а не IP-дроп. Пробуйте nfqws2 (лестница/дробилка). "
+      else if (PC == "ipdrop") nt = nt "0 успехов и TCP 443 не поднимается — похоже на IP-блок (адресное закрытие видеодоменов). Пакетные стратегии nfqws2 такой адрес не пробивают; для видео нужен туннель/WARP. "
+      else nt = nt "Ни одна строка не прошла. Если первый прогон этого домена был зелёным, а живой поток умирал через 5-15 с - ТСПУ АДАПТИВНЫЙ: он разогрет реальным трафиком и режет соединения с узлом независимо от стратегии. Подождите 5-10 минут (охлаждение) и повторите - зелёный результат может вернуться. "
+    }
     NT[p] = nt
     # РЕКОМЕНДАЦИЯ: одна минимально достаточная строка по классу
     # (L0-/L0 - обратный порядок; аномалия - seqovl/двухпакетный; L2 - комбо; особый - голый фейк)
@@ -1616,6 +1623,19 @@ AWK
 			grep -q "curl_test_https_tls12 .*working without bypass" "$DLF" && NB12=1
 			grep -q "curl_test_https_tls13 .*working without bypass" "$DLF" && NB13=1
 
+			PC=""
+			case "$CURDOM" in
+				*googlevideo*|*youtube*|*ytimg*)
+					PCIP=$(parse_nslookup_ip "$CURDOM" 2>/dev/null | grep -vE '^198\.1[89]\.' | head -n 1)
+					if [ -z "$PCIP" ]; then
+						PC="dnsfail"
+					else
+						PCTC=$(curl -k -sS --noproxy '*' --connect-timeout 4 --max-time 6 --resolve "$CURDOM:443:$PCIP" -o /dev/null -w '%{time_connect}' "https://$CURDOM/" 2>/dev/null)
+						case "$PCTC" in ''|0|0.000000) PC="ipdrop" ;; *) PC="sni" ;; esac
+					fi
+					;;
+			esac
+
 			if ! grep -q "^\* SUMMARY" "$DLF"; then
 				echo "ТЕСТ НЕ ЗАВЕРШИЛСЯ (в логе нет блока SUMMARY). Пришлите краткий лог."
 				echo "Результат: тест не завершился (в логе нет блока SUMMARY)." > "$RLF"
@@ -1624,7 +1644,7 @@ AWK
 					echo "ВНИМАНИЕ: $CURDOM открывается без обхода (TLS 1.2 и 1.3), но стратегии всё равно проверены (SCANLEVEL=force)."
 					echo "Если тормозит или не грузится видео - дело обычно в видеодомене googlevideo.com, а не в www.youtube.com."
 				fi
-				awk -v rep="$REP" -v rpt="$RLF" -f $A $S "$DLF"
+				awk -v rep="$REP" -v rpt="$RLF" -v PC="$PC" -f $A $S "$DLF"
 				AWKRC=$?
 				# Ошибки nfqws2-функций в логе (ревью 2.5 §5: строки 32-34 давали 0/5 на
 				# мягком узле, где весь корпус 5/5 - это не отклик ТСПУ, а «desync function
@@ -1863,8 +1883,10 @@ PWRAP
 					fi
 					;;
 			esac
-			if [ -n "$RT_DIED" ] && [ "${DMAX:-0}" -ge 65536 ]; then
-				echo "ВЕРДИКТ: повтор провалился на части TLS-проб, НО контроль данных скачал ${DMAX:-0} байт за попытку - соединение ЖИВО и данные идут."
+			SHORTGO=0
+			case "$CURDOM" in *googlevideo*) [ "${DMAX:-0}" -gt 0 ] && SHORTGO=1 ;; esac
+			if [ -n "$RT_DIED" ] && { [ "${DMAX:-0}" -ge 65536 ] || [ "$SHORTGO" = 1 ]; }; then
+				echo "ВЕРДИКТ: повтор провалился на части TLS-проб (TLS1.2=${RT_A12:-0} TLS1.3=${RT_A13:-0}), НО контроль данных получил ${DMAX:-0} байт за попытку — соединение ЖИВО; для googlevideo root GET это штатный короткий ответ."
 				echo "Это НЕ признак адаптивного ТСПУ: провал одной версии TLS при единичном повторе - чаще флап, а не деградация."
 				echo "Проверьте прод-пробой (вкладка слева) и воспроизведением видео. Если прод-проба покажет отказы через несколько минут после скана - тогда ТСПУ адаптивный."
 				{
@@ -3349,27 +3371,28 @@ do_transport() {
 		done
 	fi
 	NODES=$(echo $NODES)
+	IC_OK=0; TC_OK=0; TCTGT=""
+	IC=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | grep -c 'time=')
+	{ [ "${IC:-0}" -ge 2 ]; } && IC_OK=1
+	for CTRL_ITEM in "www.cloudflare.com:/cdn-cgi/trace:cloudflare" "www.wikipedia.org:/:wikipedia" "www.iana.org:/:iana"; do
+		CTRL_H=${CTRL_ITEM%%:*}
+		CTRL_REST=${CTRL_ITEM#*:}
+		CTRL_P=${CTRL_REST%%:*}
+		CTRL_LBL=${CTRL_REST#*:}
+		tr_doh4 "$CTRL_H"
+		if [ -n "$TR_IP" ]; then
+			TC=$(curl -skI --max-time 6 --resolve "$CTRL_H:443:$TR_IP" -o /dev/null -w '%{http_code}' "https://${CTRL_H}${CTRL_P}" 2>/dev/null)
+		else
+			TC=$(curl -skI --max-time 6 -o /dev/null -w '%{http_code}' "https://${CTRL_H}${CTRL_P}" 2>/dev/null)
+		fi
+		if [ "$TC" = 200 ] || [ "$TC" = 301 ] || [ "$TC" = 302 ]; then
+			TC_OK=1; TCTGT="$CTRL_LBL"; break
+		fi
+	done
+	tr_emit "Контроль: ICMP(1.1.1.1) $([ $IC_OK = 1 ] && echo есть || echo НЕТ) / TCP443 $([ $TC_OK = 1 ] && echo есть || echo НЕТ)${TCTGT:+ (через $TCTGT)}"
 	if [ -z "$NODES" ]; then
 		tr_emit "Адресная проба: нет узлов (нажмите «Найти узлы» на вкладке Подбор — проба пройдёт по найденным узлам)"
 	else
-		IC=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | grep -c 'time=')
-		{ [ "${IC:-0}" -ge 2 ]; } && IC_OK=1
-		for CTRL_ITEM in "www.cloudflare.com:/cdn-cgi/trace:cloudflare" "www.wikipedia.org:/:wikipedia" "www.iana.org:/:iana"; do
-			CTRL_H=${CTRL_ITEM%%:*}
-			CTRL_REST=${CTRL_ITEM#*:}
-			CTRL_P=${CTRL_REST%%:*}
-			CTRL_LBL=${CTRL_REST#*:}
-			tr_doh4 "$CTRL_H"
-			if [ -n "$TR_IP" ]; then
-				TC=$(curl -skI --max-time 6 --resolve "$CTRL_H:443:$TR_IP" -o /dev/null -w '%{http_code}' "https://${CTRL_H}${CTRL_P}" 2>/dev/null)
-			else
-				TC=$(curl -skI --max-time 6 -o /dev/null -w '%{http_code}' "https://${CTRL_H}${CTRL_P}" 2>/dev/null)
-			fi
-			if [ "$TC" = 200 ] || [ "$TC" = 301 ] || [ "$TC" = 302 ]; then
-				TC_OK=1; TCTGT="$CTRL_LBL"; break
-			fi
-		done
-		tr_emit "Контроль: ICMP(1.1.1.1) $([ $IC_OK = 1 ] && echo есть || echo НЕТ) / TCP443 $([ $TC_OK = 1 ] && echo есть || echo НЕТ)${TCTGT:+ (через $TCTGT)}"
 		tr_emit "Адресная проба узлов (ICMP и TLS БЕЗ обхода — «сырой» доступ к каждому):"
 		PROBED=0; DEADC=0; SNIC=0; OPENC=0; HSC=0
 		DEADF=/tmp/tspu_tr_dead.$$
@@ -3562,9 +3585,8 @@ do_transport() {
 	elif [ "$FZB" -gt 0 ]; then
 		tr_emit "  получено только $FZB байт (< 5 КБ) с $FZH — слишком ранний обрыв, заморозка на 16-20 КБ не подтверждена"
 	else
-		tr_emit "  0 байт на всех трёх зеркалах (OVH/Hetzner/Tele2) — признак БАНА ДЦ-подсетей целиком"
-		tr_emit "  (типово для закрытия VPN-подсетей, net4people #671): квотную заморозку на этих"
-		tr_emit "  целях не измерить. Косвенный признак freeze: зарубежные сайты обрываются после"
+		tr_emit "  0 байт на всех трёх зеркалах — зарубежные ДЦ недоступны без обхода (SNI-фильтр/ТСПУ или бан ДЦ);"
+		tr_emit "  квотную заморозку на этих целях не измерить. Косвенный признак freeze: зарубежные сайты обрываются после"
 		tr_emit "  ~16-20 КБ (проверяется вручную на живом зарубежном сайте)."
 	fi
 	# --- 4. вердикт ---
@@ -3668,7 +3690,38 @@ yt_diag() {
 	RF=/usr/share/tspu-test/ttcore/last_report.txt
 	[ -s "$RF" ] || return 0
 	grep -q '^--- Кандидаты' "$RF" || return 0
-	awk '
+	# Проба мёртвых узлов: TCP connect до 443 (SNI-класс vs адресный дроп)
+	DEADNAMES=$(awk '
+		/^у[0-9]+ = / { k++; sub(/^у[0-9]+ = /, ""); node[k] = $0; next }
+		/^[0-9]+ +[0-9]+\/[0-9]+/ {
+			nc++; ns = 0
+			for (f = 3; f <= NF; f++) { if ($f ~ /^[0-9]+\/[0-9]+$/) { ns++; raw[nc, ns] = $f } else break }
+			ntok[nc] = ns
+		}
+		END {
+			if (nc == 0 || k == 0) exit
+			for (i = 1; i <= nc; i++) { off = (ntok[i] > k) ? 1 : 0; for (j = 1; j <= k; j++) val[i, j] = raw[i, j + off] }
+			for (j = 1; j <= k; j++) { dead[j] = 1; for (i = 1; i <= nc; i++) if (val[i, j] !~ /^0\//) { dead[j] = 0; break }; if (dead[j]) print node[j] }
+		}' "$RF")
+	DEADINFO=""
+	if [ -n "$DEADNAMES" ]; then
+		for DN in $DEADNAMES; do
+			DIPS=$(nslookup "$DN" 2>/dev/null | awk '
+				/^Name:/ { f=1; next }
+				f && /^Address[ 0-9]*:/ { for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }
+			' | grep -vE '^198\.1[89]\.' | head -n 1)
+			if [ -z "$DIPS" ]; then DEADINFO="$DEADINFO$DN=2 "; continue; fi
+			DTC=$(curl -sS --max-time 5 --resolve "$DN:443:$DIPS" -o /dev/null -w '%{time_connect}' "https://$DN/videoplayback" 2>/dev/null)
+			case "$DTC" in ''|*[!0-9.]*) DTC=0 ;; esac
+			DFLAG=1; awk -v t="$DTC" 'BEGIN { exit !(t > 0) }' && DFLAG=0
+			DEADINFO="$DEADINFO$DN=$DFLAG "
+		done
+	fi
+	awk -v DEADINFO="$DEADINFO" '
+		BEGIN {
+			n = split(DEADINFO, _d, " ")
+			for (z = 1; z <= n; z++) { p = index(_d[z], "="); if (p > 0) dfl[substr(_d[z], 1, p-1)] = substr(_d[z], p+1) }
+		}
 		/^у[0-9]+ = / { k++; sub(/^у[0-9]+ = /, ""); node[k] = $0; next }
 		/^[0-9]+ +[0-9]+\/[0-9]+/ {
 			nc++
@@ -3703,17 +3756,32 @@ yt_diag() {
 				for (i = 1; i <= nc; i++) if (val[i, j] !~ /^0\//) { dead[j] = 0; break }
 				if (dead[j]) {
 					nd++
-					print "• " node[j] ": 0 успешных попыток у всех кандидатов — узел закрыт АДРЕСНО (IP-блок"
-					print "  видеодоменов, как Instagram/Telegram по IP). Пакетных стратегий для ЭТОГО адреса нет:"
-					print "  видео с него — через смену адреса/туннель; SNI-фронты и живые узлы берёт nfqws2."
+					fl = (node[j] in dfl) ? dfl[node[j]] : ""
+					print "• " node[j] ": 0 успешных попыток у всех кандидатов"
+					if (fl == "1") {
+						print "  — узел закрыт АДРЕСНО (IP-блок, TCP 443 не поднимается)."
+						print "  Пакетных стратегий для ЭТОГО адреса нет: видео — через смену адреса/туннель."
+					} else if (fl == "0") {
+						print "  — узел SNI-класса (TCP есть, TLS не завершён — SNI-фильтр/зависание)."
+						print "  Пробуйте nfqws2 (лестница/дробилка), а не «не тратьте прогоны»."
+					} else {
+						print "  — класс не определён: проба TCP 443 не дала результата (DNS/nslookup)."
+						print "  Запустите «Транспорт» — он точнее различает ipdrop и SNI-класс для этого IP."
+					}
 				}
 			}
 			if (nd == k) {
-				print "ВСЕ трудные узлы не ответили ни одной попыткой" ((wsn != "") ? ", включая wssize-пробы" : "") " —"
-				print "это подпись адресного закрытия, а не «стратегии не подобрались». Сайт при этом"
-				print "может открываться стратегиями (ТСПУ читает hello на www-фронтах). Для видео —"
-				print "только смена адреса назначения: WARP (Cloudflare) на устройствах или другой туннель."
-				print "Пакетные стратегии nfqws2 такие IP не пробивают — не тратьте прогоны впустую."
+				allsni = 1
+				for (j = 1; j <= k; j++) if (dead[j] && dfl[node[j]] != "0") allsni = 0
+				if (allsni) {
+					print "ВСЕ трудные узлы: TCP есть, TLS не завершён (SNI-класс/зависание) —"
+					print "это НЕ IP-дроп. Пробуйте nfqws2 (лестница/дробилка/универсальные)."
+				} else {
+					print "ВСЕ трудные узлы не ответили ни одной попыткой" ((wsn != "") ? ", включая wssize-пробы" : "") " —"
+					print "это подпись адресного закрытия, а не «стратегии не подобрались». Для видео —"
+					print "только смена адреса назначения: WARP (Cloudflare) или другой туннель."
+					print "Пакетные стратегии nfqws2 такие IP не пробивают — не тратьте прогоны впустую."
+				}
 			}
 			if (wsn != "" && wss !~ /^0\//) {
 				print "wssize-проба прошла (кандидат " wsn ": " wss ") — признак ОКОННОГО фильтра"

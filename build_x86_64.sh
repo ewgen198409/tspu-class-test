@@ -1,5 +1,5 @@
 #!/bin/bash
-# build_x86_64.sh — сборка полнофункционального пакета 3.2 для OpenWrt x86_64
+# build_x86_64.sh — сборка полнофункционального пакета 3.3 для OpenWrt x86_64
 # (ipk для 23.05/24.x + apk для 25.x, со статическими ELF utlscurl/ytsniff amd64).
 # Требует: Go >= 1.24 (GOTOOLCHAIN=go1.24.7), python3, apk-tools 3.x, upx (опц.).
 set -u
@@ -30,7 +30,7 @@ if [ "$RC" -ne 0 ]; then
     echo "ERROR: build.py EXIT=$RC"; tail -20 /tmp/tspu_build_x86_64.log; exit 1
   fi
 fi
-[ -f dist/luci-app-tspu-test_3.2_x86_64.ipk ] || { echo "ERROR: ipk не создан"; exit 1; }
+[ -f dist/luci-app-tspu-test_3.3_x86_64.ipk ] || { echo "ERROR: ipk не создан"; exit 1; }
 
 echo "=== 3. apk (apk-tools 3) ==="
 command -v apk >/dev/null 2>&1 || { echo "ERROR: нет apk-tools 3.x"; exit 1; }
@@ -38,14 +38,14 @@ rm -rf apk-data && cp -a src apk-data
 ARCH=x86_64 bash build_apk.sh apk-data dist > /tmp/tspu_build_x86_64_apk.log 2>&1 || {
   echo "ERROR: build_apk.sh"; tail -20 /tmp/tspu_build_x86_64_apk.log; exit 1;
 }
-[ -f dist/luci-app-tspu-test-3.2.apk ] || { echo "ERROR: apk не создан"; exit 1; }
-mv -f dist/luci-app-tspu-test-3.2.apk dist/luci-app-tspu-test_3.2_x86_64.apk
+[ -f dist/luci-app-tspu-test-3.3.apk ] || { echo "ERROR: apk не создан"; exit 1; }
+mv -f dist/luci-app-tspu-test-3.3.apk dist/luci-app-tspu-test_3.3_x86_64.apk
 
 echo "=== 4. SHA256SUMS.txt ==="
 : > SHA256SUMS.txt
-for f in dist/luci-app-tspu-test_3.2_x86_64.ipk dist/luci-app-tspu-test_3.2_x86_64.apk; do
+for f in dist/luci-app-tspu-test_3.3_x86_64.ipk dist/luci-app-tspu-test_3.3_x86_64.apk; do
   sha256sum "$f" | sed 's|dist/||' >> SHA256SUMS.txt
 done
 cat SHA256SUMS.txt
 echo "=== ГОТОВО ==="
-ls -lh dist/luci-app-tspu-test_3.2_x86_64.*
+ls -lh dist/luci-app-tspu-test_3.3_x86_64.*

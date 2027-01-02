@@ -11,10 +11,10 @@
 # ============================================================
 [ "$(id -u)" = "0" ] || { echo "Запустите от root"; exit 1; }
 
-REPO="https://github.com/ewgen198409/tspu-class-test/releases/download/v3.2-x86_64"
+REPO="https://github.com/ewgen198409/tspu-class-test/releases/download/v3.3-x86_64"
 PKG="luci-app-tspu-test"
-VER="3.2"
-# Релиз v3.2-x86_64 собирается только для x86_64
+VER="3.3"
+# Релиз v3.3-x86_64 собирается только для x86_64
 ARCH="x86_64"
 IPK_NAME="${PKG}_${VER}_${ARCH}.ipk"
 APK_NAME="${PKG}_${VER}_${ARCH}.apk"

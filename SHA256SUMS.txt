@@ -1,2 +1,2 @@
-5e9e042be13c047a6fd63a0fff9e265730d2263630f2ca82e9a60bf8ae9eb35a  luci-app-tspu-test_3.2_x86_64.ipk
-db88554ff5fd82bf433aaa5089172c43f997145e674cbfc8a00ca08ecf3f6567  luci-app-tspu-test_3.2_x86_64.apk
+a565eb2d47a6465075f57915ad03a8c88b8cee5e9e278860b35b72ad9d47dc8d  luci-app-tspu-test_3.3_x86_64.ipk
+f52f5cf599013bf420cc7f67cc2204632e058ad5d2141f2677e1fddb71694ecd  luci-app-tspu-test_3.3_x86_64.apk

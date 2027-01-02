@@ -45,11 +45,11 @@ SRC="${1:?Укажите каталог с файлами пакета: ./build_
 OUTDIR="${2:-./build}"
 
 PKG="${PKG:-luci-app-tspu-test}"
-VERSION="${VERSION:-3.2}"
+VERSION="${VERSION:-3.3}"
 ARCH="${ARCH:-x86_64}"
 DEPENDS="${DEPENDS:-libc luci-base curl}"
 LICENSE="${LICENSE:-MIT}"
-DESCRIPTION="${DESCRIPTION:-TSPU test - определение класса ТСПУ провайдера для Zapret2: тест механик, генератор и валидатор стратегий, подбор под реальные узлы YouTube, транспортная диагностика, GGC-live-монитор, профили отпечатков и проверка устройств. Версия 3.2.}"
+DESCRIPTION="${DESCRIPTION:-TSPU test - определение класса ТСПУ провайдера для Zapret2: тест механик, генератор и валидатор стратегий, подбор под реальные узлы YouTube, транспортная диагностика, GGC-live-монитор, профили отпечатков, проверка устройств и мастер настройки. Версия 3.3.}"
 APK="${APK:-apk}"
 PRE_DEINSTALL_CMD="${PRE_DEINSTALL_CMD:-/usr/bin/tspu-test stop}"
 POST_DEINSTALL_CMD="${POST_DEINSTALL_CMD:-rm -f /tmp/tspu_test.pid /tmp/tspu_test.status /tmp/tspu_test_run.log /tmp/class_test.log /tmp/class_test.log.short /tmp/class_report.awk /tmp/class_report.txt /tmp/list_stage1.txt /tmp/class_runner.sh}"

@@ -1,8 +1,3 @@
-<%#
- luci-app-tspu-test: страница «TSPU test» (серверный шаблон).
- Интерфейс повторяет вкладку Blockcheck2: форма, кнопки, статус, вывод.
- Логика - обычный JS + XHR на эндпоинты контроллера.
-%>
 <%+header%>
 
 <style type="text/css">
@@ -370,6 +365,7 @@
 				<label class="cbi-value-title">Запуск</label>
 				<div class="cbi-value-field">
 					<button id="sel_btn_start" class="btn cbi-button cbi-button-positive" onclick="selStart()">Запустить подбор</button>
+					<button id="sel_btn_stop" class="btn cbi-button cbi-button-negative" onclick="selStop()" disabled="disabled" title="Активна только во время слушания или прогона">Остановить</button>
 					<div style="color:#888; margin-top:.3em; font-size:.92em">Во время подбора Zapret2 ВЫКЛЮЧЕН — видео и Discord не работают до конца подбора. Кнопка «Остановить» прерывает и возвращает Zapret2. Пока идёт подбор, кнопка запуска неактивна — следите за статусом ниже.</div>
 				</div>
 			</div>
@@ -379,7 +375,6 @@
 					<button id="sel_btn_selftest" class="btn cbi-button" onclick="selSelftest()">Проверка установки</button>
 					<button id="sel_btn_nodes" class="btn cbi-button cbi-button-neutral" onclick="selNodes()">Слушание узлов (без прогонов)</button>
 					<button id="sel_btn_cand" class="btn cbi-button cbi-button-neutral" onclick="selCand()">Кандидаты из отчёта</button>
-					<button id="sel_btn_stop" class="btn cbi-button cbi-button-negative" onclick="selStop()" disabled="disabled" title="Активна только во время слушания или прогона">Остановить</button>
 					<button id="sel_btn_clear" class="btn cbi-button cbi-button-neutral" onclick="selClear()">Очистить отчёты</button>
 					<div style="color:#888; margin-top:.3em; font-size:.92em">«Слушание узлов» — только слушание сети в течение поля «Слушать сеть, с»: во время него смотрите YouTube — узлы появляются из вашего трафика. «Кандидаты из отчёта» — набор строк для прогонов: персональный (строки, прошедшие Тест) или стандартный, если отчёта Теста в /tmp нет (очищается перезагрузкой); пересобирается при каждом нажатии. «Очистить отчёты» стирает отчёты, узлы и логи слушания; файл кандидатов сохраняется. Взаимоисключение с тестом/валидатором — ttcore сам проверяет занятость. Кнопка «Остановить» активна только во время слушания/подбора и возвращает Zapret2.</div>
 				</div>
@@ -414,11 +409,13 @@
 			<div class="cbi-value">
 				<label class="cbi-value-title">Проверка</label>
 				<div class="cbi-value-field">
-					<button class="btn cbi-button cbi-button-positive" onclick="trStart()">Запустить проверку транспорта</button>
-					<label style="display:inline-block; margin-left:.8em; font-size:.92em; color:#888; cursor:pointer">
+					<button id="tra_btn_start" class="btn cbi-button cbi-button-positive" onclick="trStart()">Запустить проверку транспорта</button>
+					<button id="tra_btn_stop" class="btn cbi-button cbi-button-negative" onclick="trStop()" disabled="disabled">Остановить</button>
+					<div style="margin-top:.4em"><label style="font-size:.92em; color:#888; cursor:pointer">
 						<input type="checkbox" id="tra_nostop" style="vertical-align:middle" />
 						не останавливать Zapret2 на время проверки
 					</label>
+					</div>
 					<div style="color:#888; margin-top:.3em; font-size:.92em">Без галочки проверка временно останавливает Zapret2 и возвращает его после прогона. С галочкой Zapret2 остаётся включённым: стратегии продолжают работать, но их nfqws2 может влиять на замер. Зачем это Подбору: если узлы окажутся закрыты адресно, Подбор честно скажет «нужен туннель» и подскажет какой — по возможностям вашей прошивки (ESP/WireGuard) или WARP на устройствах. При классе sni туннель не нужен — работают стратегии.</div>
 				</div>
 			</div>
@@ -515,6 +512,7 @@ nslookup rr1---sn-XXXX.googlevideo.com 127.0.0.1</pre>
 				<label class="cbi-value-title">Проверить это устройство</label>
 				<div class="cbi-value-field">
 					<a id="dev_link" class="btn cbi-button cbi-button-neutral" href="#" target="_blank" rel="noopener">Открыть страницу для телефона</a>
+					<a id="wiz_link" class="btn cbi-button cbi-button-neutral" href="<%=luci.dispatcher.build_url("admin/services/tspu-test/wizard")%>" rel="noopener">Мастер настройки</a>
 					<button class="btn cbi-button" onclick="devShowReport()">Показать отчёт с телефона</button>
 					<div style="color:#888; margin-top:.4em; font-size:.92em">Откройте эту ссылку <b>на телефоне/планшете</b> в той же Wi-Fi сети и войдите в LuCI. Страница измерит DNS/TLS запросами из браузера устройства и проиграет видео его медиастеком (TTFB, буфер, зависания). Результат можно сохранить на роутере и прислать в поддержку.</div>
 					<div id="dev_link_url" style="font-family:monospace; font-size:.9em; color:#888; margin-top:.2em"></div>
@@ -600,7 +598,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 </div>
 
 <script type="text/javascript">
-//<![CDATA[
+
 (function () {
 	/* CSRF-токен LuCI: изменяющие эндпоинты объявлены post_on и требуют
 	   POST + token. Без него ссылка с чужого сайта могла остановить тест
@@ -733,15 +731,16 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		}
 
 		/* Версия пакета теперь подставляется при сборке прямо в заголовок
-		   (@APP_VERSION@) и видна сразу при открытии страницы —
+		   (3.3) и видна сразу при открытии страницы —
 		   прежняя JS-подстановка срабатывала только после первого запуска инструмента */
 		if (curTab === 'gen' && typeof genVerdictRender === 'function')
 			genVerdictRender(elGenInput.value);
 	}
 
-	function xhr(url, cb, errCb) {
+	function xhr(url, cb, errCb, tmoMs) {
 		try {
 			var x = new XMLHttpRequest();
+			var done = false;
 			/* POST + token для всех вызовов: изменяющие эндпоинты объявлены
 			   post_on({}) и без этого отвечают 405/403. Для read-only это
 			   безвредно — query-параметры остаются в URL.
@@ -750,9 +749,18 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
 			x.onreadystatechange = function () {
 				if (x.readyState === 4) {
+					if (done) return;
+					done = true;
 					if (x.status === 200 && cb) cb(x.responseText);
 					else if (errCb) errCb(x.status);
 				}
+			};
+			x.timeout = tmoMs || 20000;
+			x.ontimeout = function () {
+				if (done) return;
+				done = true;
+				try { x.abort(); } catch (e2) { }
+				if (errCb) errCb(0);
 			};
 			x.send('token=' + encodeURIComponent(TSPU_TOKEN));
 		} catch (e) { }
@@ -760,16 +768,26 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 
 	/* POST form-urlencoded: длинные стратегии и ссылки videoplayback
 	   (URL в GET упирается в лимит uhttpd и содержит &). */
-	function xpost(url, data, cb, errCb) {
+	function xpost(url, data, cb, errCb, tmoMs) {
 		try {
 			var x = new XMLHttpRequest();
+			var done = false;
 			x.open('POST', url, true);
 			x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
 			x.onreadystatechange = function () {
 				if (x.readyState === 4) {
+					if (done) return;
+					done = true;
 					if (x.status === 200 && cb) cb(x.responseText);
 					else if (errCb) errCb(x.status);
 				}
+			};
+			x.timeout = tmoMs || 20000;
+			x.ontimeout = function () {
+				if (done) return;
+				done = true;
+				try { x.abort(); } catch (e2) { }
+				if (errCb) errCb(0);
 			};
 			x.send((data ? data + '&' : '') + 'token=' + encodeURIComponent(TSPU_TOKEN));
 		} catch (e) { }
@@ -926,7 +944,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 
 	function update() {
 		xhr(U_STATUS, function (t) { applyStatus(t); });
-		xhr(U_LOG, function (t) { applyLog(t); });
+		xhr(U_LOG + '?lines=700', function (t) { applyLog(t); });
 	}
 
 	window.tspuStop = function () {
@@ -1440,12 +1458,16 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 	var elTraO = document.getElementById('tra_out');
 	var elTraS = document.getElementById('tra_status');
 	var traBusy = false;
+	var traRunning = false;
 	function traLock(lock) {
-		/* кнопки блокируются на время запроса: двойное нажатие «Применить» плодило
-		   дубли в uci-списке (полевой кейс 3.2.1), плюс CLI стал идемпотентным */
-		var btns = document.getElementById('tspu_tab_tra').getElementsByTagName('button');
-		for (var i = 0; i < btns.length; i++) btns[i].disabled = lock;
-		traBusy = lock;
+	    var tab = document.getElementById('tspu_tab_tra');
+	    if (!tab) return;
+	    var btns = tab.getElementsByTagName('button');
+	    for (var i = 0; i < btns.length; i++) {
+	        if (btns[i].id === 'tra_btn_stop') continue;
+	        btns[i].disabled = lock;
+	    }
+	    traBusy = lock;
 	}
 	var traTimer = null;
 	function traShow(text) {
@@ -1462,12 +1484,18 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			var m = head.match(/elapsed=(\d+)/);
 			var el = m ? parseInt(m[1], 10) : 0;
 			elTraS.textContent = 'Проверка идёт — ' + el + ' с (до ~1,5 мин: контроль, все узлы, заморозка). Обновлять страницу безопасно — прогресс и отчёт сохраняются.';
+		traRunning = true;
+		var bs = document.getElementById('tra_btn_stop');
+		if (bs) bs.disabled = false;
 			if (body) { elTraO.value = body; elTraO.scrollTop = elTraO.scrollHeight; }
 			if (!traTimer) traTimer = setInterval(traPoll, 3000);
 			return;
 		}
 		if (traTimer) { clearInterval(traTimer); traTimer = null; }
 		traLock(false);
+		traRunning = false;
+		var bs2 = document.getElementById('tra_btn_stop');
+		if (bs2) bs2.disabled = true;
 		if (head.indexOf('state=done') === 0 || head.indexOf('state=idle') === 0) {
 			traShow(body || '(пусто)');
 			elTraS.textContent = (head.indexOf('state=idle') === 0) ? '—' : 'Готово — смотрите, какие IP закрыты и что делать. ipdrop относится только к перечисленным адресам; узлы SNI-класса обходятся nfqws2.';
@@ -1482,8 +1510,19 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		});
 	}
 	window.traRefresh = function () { traPoll(); };
+	window.trStop = function () {
+	    if (!traRunning) return;
+	    var bs = document.getElementById('tra_btn_stop');
+	    if (bs) bs.disabled = true;
+	    traLock(true);
+	    elTraS.textContent = 'Останавливаю проверку транспорта...';
+	    xget(U_TRANSPORT + '?act=stop', function (t) { traHandle(t); }, function (st) {
+	        traLock(false);
+	        elTraS.textContent = 'Не удалось обратиться к роутеру (HTTP ' + st + ').';
+	    });
+	};
 	window.trStart = function () {
-		if (traBusy) return;
+		if (traBusy || traRunning) return;
 		traLock(true);
 		elTraS.textContent = 'Запускаю проверку транспорта (фоном)...';
 		var ns = document.getElementById('tra_nostop');
@@ -1496,8 +1535,8 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 	window.traRemap = function () {
 		if (traBusy) return;
 		traLock(true);
-		elTraS.textContent = 'Генерирую ремап из узлов Подбора (uci/dnsmasq пока не тронуты)...';
-		xget(U_YT_REMAP, function (t) {
+		elTraS.textContent = 'Генерация ремапа (DoH + TCP-пробы для всех узлов, до 2 мин)...';
+		xpost(U_YT_REMAP, '', function (t) {
 			traLock(false);
 			var s = t || '';
 			elTraO.value = s || '(пусто)';
@@ -1505,19 +1544,20 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			if (/Нет узлов|Живых узлов для ремапа не нашлось/.test(s)) {
 				elTraS.textContent = 'Ремап не сгенерирован — причина в выводе (нет узлов или все IP не отвечают; при ipdrop нужен WARP).';
 			} else {
-				elTraS.textContent = 'Превью готово; uci/dnsmasq не тронуты. Применяйте кнопкой «Применить ремап», затем «Проверить ремап».';
+				elTraS.textContent = 'Превью готово: ' + (s.match(/Сгенерировано семейств:\s*\d+/) || [''])[0] + '. Нажмите «Применить ремап».';
 			}
 		}, function (st) {
 			traLock(false);
-			elTraS.textContent = 'Не удалось обратиться к роутеру (HTTP ' + st + ').';
-		});
+			elTraO.textContent = 'Не удалось обратиться к роутеру при генерации ремапа (HTTP ' + st + '). Возможно, запрос ещё выполняется — подождите 30 с и нажмите «Проверить ремап».';
+			elTraS.textContent = 'Ошибка генерации ремапа';
+		}, 120000);
 	};
 	window.traRemapApply = function () {
 		if (traBusy) return;
 		if (!window.confirm('Применить GGC-ремап? Запись через uci — переживает перезагрузку роутера. dnsmasq будет перезапущен (краткий DNS-перерыв, соединения не рвутся). При ротации GGC запиненный IP может умереть — снять: кнопка «Снять ремап».')) return;
 		traLock(true);
 		elTraS.textContent = 'Применяю ремап (uci + перезапуск dnsmasq, ~2 с)...';
-		xget(U_YT_REMAP_APPLY, function (t) {
+		xpost(U_YT_REMAP_APPLY, '', function (t) {
 			traLock(false);
 			var s = t || '';
 			elTraO.value = s || '(пусто)';
@@ -1528,7 +1568,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		}, function (st) {
 			traLock(false);
 			elTraS.textContent = 'Не удалось обратиться к роутеру (HTTP ' + st + ').';
-		});
+		}, 120000);
 	};
 	window.sniProbe = function () {
 		var ip = (document.getElementById('sni_probe_ip').value || '').trim();
@@ -1550,7 +1590,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			var el = document.getElementById('rr_targets_count');
 			if (el) el.textContent = 'Ручных узлов: ' + lines.length;
 			var ta = document.getElementById('rr_targets_input');
-			if (ta && lines.length) ta.value = lines.join('\n');
+			if (ta) ta.value = lines.length ? lines.join('\n') : '';
 		});
 	};
 	window.rrAdd = function () {
@@ -1568,7 +1608,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		if (traBusy) return;
 		traLock(true);
 		elTraS.textContent = 'Снимаю ремап (uci del_list всех экземпляров)...';
-		xget(U_YT_REMAP_OFF, function (t) {
+		xpost(U_YT_REMAP_OFF, '', function (t) {
 			traLock(false);
 			var s = t || '';
 			elTraO.value = s || '(пусто)';
@@ -1577,13 +1617,13 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		}, function (st) {
 			traLock(false);
 			elTraS.textContent = 'Не удалось обратиться к роутеру (HTTP ' + st + ').';
-		});
+		}, 120000);
 	};
 	window.traRemapCheck = function () {
 		if (traBusy) return;
 		traLock(true);
 		elTraS.textContent = 'Проверяю закреплённые IP по TCP 443 (напрямую на IP, мимо DNS-ремапа)...';
-		xget(U_YT_REMAP_CHECK, function (t) {
+		xpost(U_YT_REMAP_CHECK, '', function (t) {
 			traLock(false);
 			elTraO.value = t || '(пусто)';
 			elTraO.scrollTop = 0;
@@ -1596,7 +1636,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 		}, function (st) {
 			traLock(false);
 			elTraS.textContent = 'Не удалось обратиться к роутеру (HTTP ' + st + ').';
-		});
+		}, 120000);
 	};
 
 	/* ================= Устройства (3.2) ================= */
@@ -3002,7 +3042,7 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			elGenStatus.textContent = 'Готово: вариант ' + v.n + ' применён (секция tspu_test, Zapret2 перезапущен).' + hlMsg + ' Проверьте сайты в браузере (Инкогнито).';
 		}, function () {
 			elGenStatus.textContent = 'Не удалось обратиться к роутеру (HTTP-ошибка).';
-		});
+		}, 60000);
 	};
 	window.tspuRemove = function () {
 		if (!window.confirm('Удалить секцию tspu_test из /etc/config/zapret2 и перезапустить Zapret2? Остальные секции и списки хостов не затрагиваются.')) return;
@@ -3011,12 +3051,12 @@ logread | grep -i -E 'dnsmasq|zapret|nfqws' | tail -n 30</pre>
 			elGenStatus.textContent = (t.indexOf('state=ok') >= 0) ? 'Секция tspu_test удалена, Zapret2 перезапущен.' : ('Ошибка удаления: ' + t);
 		}, function () {
 			elGenStatus.textContent = 'Не удалось обратиться к роутеру.';
-		});
+		}, 60000);
 	};
 	setInterval(update, 3000);
 	update();
 })();
-//]]>
+
 </script>
 
 <%+footer%>

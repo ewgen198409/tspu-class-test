@@ -14,5 +14,23 @@
 				"/usr/bin/tspu-test": "executable"
 			}
 		}
+	},
+	"admin/services/tspu-test/wizard": {
+		"title": "Мастер настройки (beta)",
+		"order": 66,
+		"dependent": true,
+		"action": {
+			"type": "template",
+			"path": "tspu-test/wizard"
+		}
+	},
+	"admin/services/tspu-test/device": {
+		"title": "Проверить устройство",
+		"order": 67,
+		"dependent": true,
+		"action": {
+			"type": "template",
+			"path": "tspu-test/device"
+		}
 	}
 }

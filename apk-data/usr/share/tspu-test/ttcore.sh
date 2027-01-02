@@ -354,12 +354,24 @@ precheck_probe() {
 # из строк Address после Name. Раньше использовался только первый адрес,
 # и заблокированная первая A-запись объявляла живой узел мёртвым.
 resolve_ips() {
+	# DoH (dns.google → 8.8.8.8 → cloudflare-dns): fake-IP системного DNS
+	# (198.18/15) не даёт реальных адресов, а precheck direct должен видеть
+	# настоящие A-записи для различения IP-дропа и SNI-фильтра.
+	DR_R=$(curl -s --max-time 6 "https://dns.google/resolve?name=$1&type=A" 2>/dev/null)
+	[ -n "$DR_R" ] || DR_R=$(curl -s --max-time 6 --resolve dns.google:443:8.8.8.8 "https://dns.google/resolve?name=$1&type=A" 2>/dev/null)
+	[ -n "$DR_R" ] || DR_R=$(curl -s --max-time 6 -H "accept: application/dns-json" "https://cloudflare-dns.com/dns-query?name=$1&type=A" 2>/dev/null)
+	DIPS=$(printf '%s' "$DR_R" | grep -oE '"data":[[:space:]]*"([0-9]{1,3}\.){3}[0-9]{1,3}"' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | grep -vE '^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|198\.1[89]\.|0\.|169\.254\.)' | awk '!seen[$0]++' | head -n 4)
+	if [ -n "$DIPS" ]; then
+		printf '%s\n' "$DIPS"
+		return 0
+	fi
+	# fallback: системный DNS (для не-fake-IP окружений)
 	nslookup "$1" 2>/dev/null | awk '
 		/^Name:/ { f = 1; next }
 		f && /^Address/ {
 			for (i = 2; i <= NF; i++)
 				if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $i
-		}' | awk '!seen[$0]++' | head -n 4
+		}' | grep -vE '^(198\.1[89]\.|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | awk '!seen[$0]++' | head -n 4
 }
 
 # Живые имена узлов, которые уже видели GGC-live-монитор или ytsniff.
@@ -771,7 +783,13 @@ analyze() {
 		}
 		print ""
 		if (nh == 0) {
-			print "Трудных узлов нет - выбирать не из чего. Возьмите узлы, на которых видео реально тормозит."
+			print "Трудных узлов нет: все узлы проходят hello-тест (TLS ClientHello) любой стратегией."
+			print "Это норма для SNI-фильтра: Zapret2 обходит hello, но data-фаза (длинный поток)"
+			print "не проверяется blockcheck2. Если видео тормозит — попробуйте:"
+			print "  1. Универсальные 8–11 (badsum на data-фазе);"
+			print "  2. Дробилку (вариант 5);"
+			print "  3. Транспорт → GGC-ремап (пиннинг живых узлов);"
+			print "  4. При ipdrop — WARP/туннель."
 			exit
 		}
 		# баллы: покрытие узлов и доля успешных попыток важнее сырой суммы P
@@ -823,13 +841,21 @@ analyze() {
 		maxP = 0; nqual = 0
 		for (i = 1; i <= nc; i++) if (qual[i]) { nqual++; if (P[i] > maxP) maxP = P[i] }
 		if (nqual == 0) {
+			curlok = 0
+			for (i = 1; i <= nc; i++) curlok += C13[i] + C12[i]
 			print "--- ДИАГНОСТИКА ---"
-			print "Ни один кандидат не набрал порог 20% успешных попыток на трудных узлах."
-			print "Строка с 1–2 успехами из 20 — случайность, а не рабочая стратегия; блок из неё НЕ собираем."
-			print "Если успехов 0 у всех на нескольких узлах — это IP-дроп (адресное закрытие видеодоменов)."
-			print "Пакетные стратегии nfqws2 такие IP не пробивают: нужен WARP (Cloudflare) на устройствах"
-			print "или другой туннель. На SNI-фронтах и живых узлах nfqws2 продолжает работать."
-			print "Проверьте вкладку «Транспорт»: вердикт ipdrop подтверждает это."
+			print "Ни один кандидат не набрал порог 20% по главной метрике (uTLS/PRIM)."
+			if (curlok > 0) {
+				print "НО обычный curl проходит (curl1.3+curl1.2 = " curlok " успехов): это НЕ IP-дроп."
+				print "uTLS-отпечаток (Chrome/двухпакетный hello) режется, а curl — нет: похоже на"
+				print "фильтр по отпечатку/адаптив. Попробуйте: (1) применить curl-строки, которые прошли"
+				print "в таблице; (2) дробилку/универсальные 8–11 (payload=all); (3) другой профиль"
+				print "отпечатка; (4) при жёстком адаптиве — WARP/туннель на googlevideo."
+			} else {
+				print "curl-успехов тоже 0 — возможно, IP-дроп (адресное закрытие видеодоменов)."
+				print "Пакетные стратегии nfqws2 такие IP не пробивают: нужен WARP (Cloudflare) или туннель."
+				print "Проверьте вкладку «Транспорт»: вердикт ipdrop подтверждает это, tlsstall — нет."
+			}
 			exit
 		}
 		for (h = 1; h <= nh; h++) cov[h] = 0
@@ -1017,6 +1043,27 @@ case "$1" in
 	auto) shift
 		if W=$(busy_other); then echo "Сейчас нельзя: $W. Дождитесь окончания."; exit 1; fi
 		if alive; then echo "ttcore уже работает. Ход: ./ttcore.sh status"; exit 1; fi
+		if ! pgrep nfqws2 >/dev/null 2>&1; then
+			echo "Zapret2 не запущен перед слушанием — пытаюсь запустить..."
+			if [ ! -x "$ZINIT" ]; then
+				echo "ОШИБКА: init-скрипт Zapret2 отсутствует или не исполняемый: $ZINIT"
+				exit 1
+			fi
+			"$ZINIT" start >/dev/null 2>&1
+			ZWAIT=0
+			while ! pgrep nfqws2 >/dev/null 2>&1; do
+				ZWAIT=$((ZWAIT + 1))
+				if [ "$ZWAIT" -ge 10 ]; then
+					echo "ОШИБКА: Zapret2 не запустился за 10 секунд."
+					echo "Слушание отменено. Прогон кандидатов не запускается."
+					exit 1
+				fi
+				sleep 1
+			done
+			echo "Zapret2 успешно запущен — начинаю слушание сети."
+		else
+			echo "Zapret2 уже работает — начинаю слушание сети."
+		fi
 		# Старый status от прошлого прогона не должен выглядеть как текущий
 		# во время слушания и при раннем сбое nodes.
 		rm -f "$STATUS" "$PIDF" "$RUN/heartbeat"

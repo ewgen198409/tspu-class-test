@@ -1,0 +1,1267 @@
+<%+header%>
+
+<script src="/luci-static/resources/tspu-test/wizard-gen.js?v=2"></script>
+
+<style type="text/css">
+	.tspu-h1 { margin: .2em 0 .3em; font-size: 24px; font-weight: normal; }
+	.wiz-wrap { max-width: 860px; }
+	.wiz-card {
+		background: rgba(255,255,255,0.045); border-left: 3px solid #f0c53d;
+		border-radius: 4px; padding: .7em .9em; margin: 8px 0;
+	}
+	.wiz-card h3 { margin: 0 0 .4em; font-size: 15px; color: #f0c53d; }
+	.wiz-btn {
+		display: inline-block; padding: 10px 18px; border-radius: 6px;
+		border: 1px solid #3a7d3f; background: #2e7d32; color: #fff;
+		font-size: 15px; cursor: pointer; margin: 4px 6px 4px 0;
+	}
+	.wiz-btn:disabled { opacity: .55; }
+	.wiz-btn.secondary { background: #37474f; border-color: #546e7a; }
+	.wiz-btn.danger { background: #8e2f2f; border-color: #b74a4a; }
+	.wiz-input {
+		width: 100%; box-sizing: border-box; font-family: monospace; font-size: 14px;
+		padding: 8px; border-radius: 4px; border: 1px solid #555;
+		background: #14171a; color: #e6e6e6;
+	}
+	#wiz_log {
+		width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px;
+		white-space: pre-wrap; overflow: auto; height: 260px; padding: 8px;
+		border-radius: 4px; border: 1px solid #444; background: #0d0f11; color: #cfd8dc;
+	}
+	.wiz-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+	.wiz-steps li {
+		padding: 6px 12px; border-radius: 16px; font-size: 13px;
+		border: 1px solid #546e7a; background: #37474f; color: #cfd8dc;
+	}
+	.wiz-steps li.pending { border-color: #546e7a; background: #37474f; color: #9aa4ad; }
+	.wiz-steps li.active  { border-color: #f0c53d; background: #5d4a12; color: #ffe082; }
+	.wiz-steps li.done    { border-color: #3a7d3f; background: #1d3d1f; color: #a5d6a7; }
+	.wiz-steps li.error   { border-color: #b74a4a; background: #4a1d1d; color: #ef9a9a; }
+	.wiz-row { margin: 6px 0; }
+	.wiz-dim { color: #9aa4ad; font-size: 13px; }
+	#wiz_mode_row label { display: block; margin: 4px 0; }
+</style>
+
+<div class="cbi-map wiz-wrap" id="wiz_map">
+	<h2 class="tspu-h1" style="color:#fff">Мастер настройки TSPU test</h2>
+	<div style="color:#e6e6e6; margin:0 0 8px; font-size:14px">TSPU test — мастер: домен → проверка → тест → стратегия → применение</div>
+	<div class="wiz-row">
+		<a class="wiz-btn secondary" href="/cgi-bin/luci/admin/services/tspu-test">← Вернуться в «ТСПУ тест»</a>
+	</div>
+
+	<div class="wiz-card">
+		<h3>Домен</h3>
+		<div class="wiz-row">
+			<input type="text" id="wiz_domain" class="wiz-input" value="www.youtube.com" spellcheck="false" oninput="wizModeSync()">
+		</div>
+		<div class="wiz-row" id="wiz_mode_row">
+			<label style="margin-right:16px"><input type="radio" name="wiz_mode" value="fast" id="wiz_mode_fast" checked onchange="wizModeSet('fast')"> <b>Быстрый</b> <span class="wiz-dim">— тест → валидатор → применение → прод-проба</span></label>
+			<label><input type="radio" name="wiz_mode" value="full" id="wiz_mode_full" onchange="wizModeSet('full')"> <b>Расширенный (Подбор)</b> <span class="wiz-dim">— тест → Подбор → блок → прод-проба → ремап</span></label>
+			<div class="wiz-dim" id="wiz_mode_hint">Подбор — только для YouTube/googlevideo.</div>
+		</div>
+		<div class="wiz-row">
+			<button class="wiz-btn" id="wiz_start" onclick="wizStart()">Начать</button>
+			<button class="wiz-btn danger" id="wiz_stop" onclick="wizStop()" disabled>Остановить</button>
+			<button class="wiz-btn secondary" id="wiz_details" onclick="wizDetails()">Подробности</button>
+			<button class="wiz-btn secondary" id="wiz_continue" onclick="wizContinue()" style="display:none">Продолжить</button>
+			<button class="wiz-btn secondary" id="wiz_reset" onclick="wizReset()" style="display:none">Сбросить</button>
+		</div>
+	</div>
+
+	<div class="wiz-card">
+		<h3>Шаги</h3>
+		<ul class="wiz-steps" id="wiz_steps"></ul>
+		<div class="wiz-dim" id="wiz_status" style="margin-top:4px;color:#ffe082"></div>
+	</div>
+
+	<div class="wiz-card" id="wiz_strategies_card" style="display:none">
+		<h3>Выбор стратегии</h3>
+		<div id="wiz_strategies_list" style="color:#e6e6e6"></div>
+		<div class="wiz-row">
+			<button class="wiz-btn" id="wiz_strat_apply" onclick="wizValidateSelected()" disabled>Проверить валидатором</button>
+			<button class="wiz-btn secondary" onclick="wizAfterRec()">Применить без проверки</button>
+		</div>
+		<div class="wiz-dim">Валидатор проверит строку 2× на TLS 1.2 и 1.3. Если не пройдёт — предложим дробилку.</div>
+	</div>
+
+	<div class="wiz-card" id="wiz_result" style="display:none">
+		<h3>Итог</h3>
+		<div id="wiz_result_body" style="color:#e6e6e6"></div>
+		<div class="wiz-row">
+			<a class="wiz-btn secondary" href="/cgi-bin/luci/admin/services/tspu-test">Открыть ТСПУ тест</a>
+			<a class="wiz-btn secondary" href="/cgi-bin/luci/admin/services/tspu-test/device">Проверить на устройстве</a>
+		</div>
+	</div>
+
+	<div class="wiz-card">
+		<h3>Вывод</h3>
+		<pre id="wiz_log"></pre>
+		<div class="wiz-dim">Пошаговая настройка: домен → тест → стратегия → применение → прод-проба.</div>
+	</div>
+
+	<div id="wiz_modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:9999;">
+		<div style="background:#2a2a2a; color:#e6e6e6; padding:20px; max-width:520px; margin:15vh auto; border-radius:8px; border:1px solid #555;">
+			<div id="wiz_modal_body" style="white-space:pre-wrap; margin-bottom:16px; font-family:monospace; font-size:13px;"></div>
+			<div style="text-align:right;">
+				<button class="wiz-btn" onclick="wizModalOk()">OK</button>
+				<button class="wiz-btn secondary" onclick="wizModalCancel()">Отмена</button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script type="text/javascript">
+	function wizLog(msg) {
+		var el = document.getElementById('wiz_log');
+		var lines = (el.textContent + '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n').split('\n');
+		if (lines.length > 2000) lines = lines.slice(-2000);
+		el.textContent = lines.join('\n');
+		el.scrollTop = el.scrollHeight;
+	}
+
+	function wizStatus(t) {
+		var el = document.getElementById('wiz_status');
+		if (el) el.textContent = t || '';
+	}
+
+	var wizModalOkCb = null, wizModalCancelCb = null;
+	function wizModal(text, onOk, onCancel) {
+		document.getElementById('wiz_modal_body').textContent = text;
+		wizModalOkCb = onOk;
+		wizModalCancelCb = onCancel;
+		document.getElementById('wiz_modal').style.display = '';
+	}
+	function wizModalOk() {
+		document.getElementById('wiz_modal').style.display = 'none';
+		var f = wizModalOkCb; wizModalOkCb = null; wizModalCancelCb = null;
+		if (f) f();
+	}
+	function wizModalCancel() {
+		document.getElementById('wiz_modal').style.display = 'none';
+		var f = wizModalCancelCb; wizModalOkCb = null; wizModalCancelCb = null;
+		if (f) f();
+	}
+
+	function wizEsc(s) {
+		return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+	}
+
+	var U_YTNODES = '/cgi-bin/luci/admin/services/tspu-test/ytnodes';
+	var U_YTSTART = '/cgi-bin/luci/admin/services/tspu-test/ytstart';
+	var U_YTSTATUS = '/cgi-bin/luci/admin/services/tspu-test/ytstatus';
+	var U_YTSTOP = '/cgi-bin/luci/admin/services/tspu-test/ytstop';
+	var U_YTBLOCK = '/cgi-bin/luci/admin/services/tspu-test/ytblock';
+	var U_YTAPPLY = '/cgi-bin/luci/admin/services/tspu-test/ytapply';
+	var U_YTREMAP = '/cgi-bin/luci/admin/services/tspu-test/ytremap';
+	var U_YTREMAPAPPLY = '/cgi-bin/luci/admin/services/tspu-test/ytremapapply';
+	var U_YTREMAPSTATUS = '/cgi-bin/luci/admin/services/tspu-test/ytremapcheck';
+
+	var U_STATUS='/cgi-bin/luci/admin/services/tspu-test/status';
+	var U_START='/cgi-bin/luci/admin/services/tspu-test/start';
+	var U_STOP='/cgi-bin/luci/admin/services/tspu-test/stop';
+	var U_LOG='/cgi-bin/luci/admin/services/tspu-test/log';
+	var U_APPLY='/cgi-bin/luci/admin/services/tspu-test/applyzapret';
+	var U_PRODSTART='/cgi-bin/luci/admin/services/tspu-test/prodstart';
+	var U_PRODSTATUS='/cgi-bin/luci/admin/services/tspu-test/prodstatus';
+	var U_PRODSTOP='/cgi-bin/luci/admin/services/tspu-test/prodstop';
+	var U_VALSTART='/cgi-bin/luci/admin/services/tspu-test/valstart';
+	var U_VALSTATUS='/cgi-bin/luci/admin/services/tspu-test/valstatus';
+	var U_VALREPORT='/cgi-bin/luci/admin/services/tspu-test/valreport';
+	var U_VALSTOP='/cgi-bin/luci/admin/services/tspu-test/valstop';
+
+	var WIZ_TOKEN = '<%=token%>';
+	if (!WIZ_TOKEN || WIZ_TOKEN.indexOf('<') === 0) {
+		var ti = document.querySelector('input[name="token"]');
+		if (ti) WIZ_TOKEN = ti.value || '';
+	}
+
+	function wizBlockValid(b) {
+		if (!b) return false;
+		var t = b.replace(/^\s+|\s+$/g, '');
+		if (t === '') return false;
+		if (t.indexOf('Блока ещё нет') >= 0) return false;
+		if (t.indexOf('state=error') >= 0) return false;
+		if (t.indexOf('<!DOCTYPE') >= 0 || t.indexOf('<html') >= 0) return false;
+		return t.indexOf('--lua-desync=circular') >= 0;
+	}
+
+	function xget(url, cb) {
+		var x = new XMLHttpRequest();
+		x.open('GET', url, true);
+		x.timeout = 15000;
+		x.onreadystatechange = function() {
+			if (x.readyState === 4) cb(wizWrap(x.responseText));
+		};
+		x.ontimeout = function() { cb('state=error msg=таймаут роутера'); };
+		x.onerror = function() { cb('state=error msg=роутер не отвечает'); };
+		x.send();
+	}
+
+	function wizWrap(r) {
+		r = r || '';
+		if (r.indexOf('<!DOCTYPE') === 0 || r.indexOf('<html') >= 0) {
+			return 'state=error msg=LuCI вернул HTML (проверьте CSRF-токен/сессию)';
+		}
+		return r;
+	}
+
+	function xpost(url, body, cb, tmo, errCb) {
+		var x = new XMLHttpRequest();
+		x.open('POST', url, true);
+		x.timeout = tmo || 60000;
+		x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+		x.onreadystatechange = function() {
+			if (x.readyState === 4) {
+				if (x.status === 200 && cb) cb(wizWrap(x.responseText));
+				else if (errCb) errCb(x.status);
+			}
+		};
+		x.ontimeout = function() { if (errCb) errCb(0); else if (cb) cb('state=error msg=таймаут роутера'); };
+		x.onerror = function() { if (errCb) errCb(0); else if (cb) cb('state=error msg=роутер не отвечает'); };
+		if (WIZ_TOKEN) {
+			body = (body ? body + '&' : '') + 'token=' + encodeURIComponent(WIZ_TOKEN);
+		}
+		x.send(body || '');
+	}
+
+	function wizSetStep(n, st) {
+		var ul = document.getElementById('wiz_steps');
+		if (!ul) return;
+		var li = ul.getElementsByTagName('li');
+		if (typeof n === 'string') {
+			for (var i = 0; i < li.length; i++) {
+				if (li[i].getAttribute('data-step') === n) { li[i].className = st; return; }
+			}
+			return;
+		}
+		if (li[n]) li[n].className = st;
+	}
+
+	function wizBtnBlock(b) {
+		var s = document.getElementById('wiz_start');
+		var t = document.getElementById('wiz_stop');
+		if (b) {
+			if (s) s.disabled = true;
+			if (t) t.disabled = false;
+		} else {
+			if (s) s.disabled = false;
+			if (t) t.disabled = true;
+		}
+	}
+
+	var wizState = { mode: 'fast', running: false, step: 0, domain: 'www.youtube.com', rec: '', className: '', prod: null };
+
+	function wizModeSync() {
+		var dom = document.getElementById('wiz_domain').value.toLowerCase();
+		var yt = /(^|\.)youtube\.com$/.test(dom) || /(^|\.)googlevideo\.com$/.test(dom) || /(^|\.)youtu\.be$/.test(dom) || /(^|\.)ytimg\.com$/.test(dom);
+		var full = document.getElementById('wiz_mode_full');
+		document.getElementById('wiz_mode_hint').style.display = yt ? 'none' : '';
+		full.disabled = !yt;
+		if (!yt && full.checked) {
+			document.getElementById('wiz_mode_fast').checked = true;
+			wizState.mode = 'fast';
+		}
+	}
+
+	function wizModeSet(m) {
+		wizState.mode = m;
+		wizStepsRender(m);
+	}
+
+	function wizStepsRender(m) {
+		var ul = document.getElementById('wiz_steps');
+		if (!ul) return;
+		var fN = ['check1','test','strategy','validator','apply','prod','result'];
+		var fL = ['Проверка сети','Тест','Выбор стратегии','Валидатор','Применение','Прод-проба','Итог'];
+		var bN = ['check1','test','podbor','block','apply','prod','remap','result'];
+		var bL = ['Проверка сети','Тест','Подбор','Блок','Применение','Прод-проба','Ремап','Итог'];
+		var names = (m === 'full') ? bN : fN;
+		var labels = (m === 'full') ? bL : fL;
+		var html = '';
+		for (var i = 0; i < labels.length; i++) {
+			html += '<li class="pending" data-step="' + names[i] + '">' + labels[i] + '</li>';
+		}
+		ul.innerHTML = html;
+		wizState.step = 0;
+	}
+
+	function wizStart() {
+		var dom = document.getElementById('wiz_domain').value.replace(/^\s+|\s+$/g, '');
+		dom = dom.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/.*$/, '').toLowerCase();
+		document.getElementById('wiz_domain').value = dom;
+		if (!/^[A-Za-z0-9.-]+$/.test(dom) || dom.charAt(0) === '-' || dom.indexOf('..') >= 0) {
+			wizLog('Ошибка: некорректный домен (только буквы, цифры, точки, дефисы). Пример: www.youtube.com');
+			return;
+		}
+		if (wizState.running) { wizLog('Уже выполняется — нажмите Остановить.'); return; }
+		wizModeSync();
+		var full = document.getElementById('wiz_mode_full');
+		wizState.mode = (!full.disabled && full.checked) ? 'full' : 'fast';
+		if (wizState.mode === 'full') {
+			xget(U_YTBLOCK, function(b) {
+				b = (b || '').replace(/^\s+|\s+$/g, '');
+				var valid = b.indexOf('--lua-desync=circular') >= 0 && b.indexOf('strategy=') >= 0 && b.indexOf('state=error') < 0 && b.indexOf('<!DOCTYPE') < 0 && b.indexOf('<html') < 0;
+				if (valid) {
+					if (confirm('Найден готовый блок circular от предыдущего Подбора.\n\nOK — применить его сейчас.\nОтмена — продолжить запуск; далее можно будет выбрать свежий отчёт или новый Тест.')) {
+						wizState.domain = dom; wizState.running = true; wizState.block = b;
+						wizState.blockFailed = false; wizState.ipdropDetected = false;
+						wizState.applyCancelled = false; wizState.prod = null;
+						document.getElementById('wiz_log').textContent = '';
+						wizSetStep('check1','done'); wizSetStep('test','done');
+						wizSetStep('podbor','done'); wizSetStep('block','done');
+						wizSetStep('apply','active');
+						wizSetStep('prod','pending'); wizSetStep('remap','pending'); wizSetStep('result','pending');
+						wizBtnBlock(false);
+						document.getElementById('wiz_start').disabled = true;
+						document.getElementById('wiz_stop').disabled = false;
+						wizLog('Готовый блок circular получен с сервера — применяю без повторного Теста и Подбора.');
+						wizAfterRec();
+						return;
+					}
+					wizLog('Пользователь отказался от готового блока — запускаю Тест + Подбор заново.');
+				}
+				var td = wizState.testDone;
+				var age = (td && typeof td.ts === 'number') ? (new Date().getTime() - td.ts) : -1;
+				if (td && td.domain === dom && age >= 0 && age < 1800000 && wizState.strategies && wizState.strategies.length) {
+					if (confirm('Есть свежий отчёт Теста для ' + dom + ' (не старше 30 минут).\n\nOK — использовать этот отчёт и сразу запустить Подбор без повторного Теста.\nОтмена — выполнить Тест заново, затем Подбор.')) {
+						wizState.domain = dom;
+						wizState.mode = 'full';
+						wizState.running = true;
+						wizState.applySkipped = false;
+						wizState.block = null;
+						wizState.prod = null;
+						wizState.blockFailed = false;
+						wizState.ipdropDetected = false;
+						wizState.applyCancelled = false;
+						document.getElementById('wiz_log').textContent = '';
+						wizSetStep('check1', 'done');
+						wizSetStep('test', 'done');
+						wizSetStep('podbor', 'active');
+						wizSetStep('block', 'pending');
+						wizSetStep('apply', 'pending');
+						wizSetStep('prod', 'pending');
+						wizSetStep('remap', 'pending');
+						wizSetStep('result', 'pending');
+						wizBtnBlock(false);
+						document.getElementById('wiz_start').disabled = true;
+						document.getElementById('wiz_stop').disabled = false;
+						wizLog('Использую свежий отчёт Теста для ' + dom + '. Повторный Тест пропущен.');
+						wizSave();
+						wizNodes();
+						return;
+					}
+					wizLog('Выбран новый Тест. Предыдущий отчёт не будет использоваться.');
+				}
+				wizStartRunFresh(dom);
+			});
+			return;
+		}
+	if (wizState.testDone && wizState.testDone.domain === dom && (new Date().getTime() - wizState.testDone.ts) < 1800000) {
+		wizState.domain = dom; wizState.running = true; wizState.applySkipped = false; wizState.block = null; wizState.prod = null; wizState.blockFailed = false; wizState.ipdropDetected = false;
+		document.getElementById('wiz_log').textContent = '';
+		wizSetStep('check1','done'); wizSetStep('test','done'); wizSetStep(wizState.mode === 'full' ? 'podbor' : 'strategy','active');
+		wizSetStep(wizState.mode === 'full' ? 'block' : 'validator','pending'); wizSetStep('apply','pending'); wizSetStep('prod','pending');
+		wizBtnBlock(false);
+		document.getElementById('wiz_start').disabled = true;
+		document.getElementById('wiz_stop').disabled = false;
+		wizLog('Тест уже выполнялся для ' + dom + ' — пропускаю этап Тест.');
+		if (wizState.mode === 'full') {
+			xget(U_YTBLOCK, function(b) {
+				b = b.replace(/^\s+|\s+$/g, '');
+				if (wizBlockValid(b)) {
+					wizState.block = b;
+					wizLog('Блок уже готов (из прошлого Подбора) — применяю без повторного Подбора.');
+					wizSetStep('podbor','done');
+					wizAfterRec();
+				} else {
+					wizLog('Блока нет — запускаю Подбор...');
+					wizNodes();
+				}
+			});
+		} else { wizShowStrategies(); }
+		return;
+	}
+	if (wizState.mode === 'full') {
+		wizStartFull(dom);
+	} else {
+		wizStartFresh(dom);
+	}
+}
+
+function wizStartFull(dom) {
+	wizState.domain = dom; wizState.running = true; wizState.applySkipped = false; wizState.block = null; wizState.prod = null; wizState.blockFailed = false; wizState.ipdropDetected = false;
+	document.getElementById('wiz_log').textContent = '';
+	wizSetStep('check1','done'); wizSetStep('test','done'); wizSetStep('podbor','active');
+	wizSetStep('block','pending'); wizSetStep('apply','pending'); wizSetStep('prod','pending');
+	wizBtnBlock(false);
+	document.getElementById('wiz_start').disabled = true;
+	document.getElementById('wiz_stop').disabled = false;
+	wizLog('Домен: ' + dom + ', режим: расширенный');
+	wizLog('Проверяю готовый блок circular на сервере...');
+	xget(U_YTBLOCK, function(b) {
+		if (wizBlockValid(b)) {
+			wizState.block = b;
+			wizLog('Готовый блок найден на сервере — применяю без повторного Теста.');
+			wizSetStep('podbor','done'); wizSetStep('block','done');
+			wizSave();
+			wizAfterRec();
+			return;
+		}
+		wizStartFresh(dom);
+	});
+}
+
+function wizStartFresh(dom) {
+	wizState.domain = dom; wizState.rec = ''; wizState.className = ''; wizState.prod = null;
+	wizState.applySkipped = false; wizState.block = null; wizState.blockFailed = false; wizState.ipdropDetected = false;
+	wizSave();
+	wizState.running = true;
+	document.getElementById('wiz_log').textContent = '';
+	wizSetStep('check1','active'); wizSetStep('test','pending'); wizSetStep(wizState.mode === 'full' ? 'podbor' : 'strategy','pending');
+	wizSetStep(wizState.mode === 'full' ? 'block' : 'validator','pending'); wizSetStep('apply','pending'); wizSetStep('prod','pending');
+	var sc2 = document.getElementById('wiz_strategies_card'); if (sc2) sc2.style.display = 'none';
+	wizBtnBlock(false);
+	document.getElementById('wiz_start').disabled = true;
+	document.getElementById('wiz_stop').disabled = false;
+	wizLog('Домен: ' + dom + ', режим: ' + (wizState.mode === 'full' ? 'расширенный' : 'быстрый'));
+	wizLog('Внимание: на время теста Zapret2 останавливается; видео/интернет могут прерваться. Отключите VPN/прокси.');
+	wizRunTest();
+}
+
+function wizStartRunFresh(dom) {
+	wizState.domain = dom; wizState.rec = ''; wizState.className = ''; wizState.prod = null;
+	wizState.testDone = null;
+	wizState.strategies = [];
+	wizState.applySkipped = false; wizState.block = null; wizState.blockFailed = false; wizState.ipdropDetected = false;
+	wizState.applyCancelled = false;
+	wizSave();
+	wizState.running = true;
+	document.getElementById('wiz_log').textContent = '';
+	wizSetStep('check1','active'); wizSetStep('test','pending');
+	wizSetStep(wizState.mode === 'full' ? 'podbor' : 'strategy','pending');
+	wizSetStep(wizState.mode === 'full' ? 'block' : 'validator','pending');
+	wizSetStep('apply','pending'); wizSetStep('prod','pending');
+	if (wizState.mode === 'full') { wizSetStep('remap','pending'); }
+	wizSetStep('result','pending');
+	var sc2 = document.getElementById('wiz_strategies_card'); if (sc2) sc2.style.display = 'none';
+	wizBtnBlock(false);
+	document.getElementById('wiz_start').disabled = true;
+	document.getElementById('wiz_stop').disabled = false;
+	wizLog('Домен: ' + dom + ', режим: ' + (wizState.mode === 'full' ? 'расширенный' : 'быстрый'));
+	wizLog('Внимание: на время теста Zapret2 останавливается; видео/интернет могут прерваться. Отключите VPN/прокси.');
+	wizRunTest();
+}
+
+var wizTestTimer = null, wizLogTimer = null;
+	function wizRunTest() {
+		xget(U_STATUS, function(t) {
+			if (t.indexOf('state=running') >= 0 || t.indexOf('alive=1') >= 0) {
+				wizLog('Идёт другой тест — дождитесь окончания или остановите его.');
+				wizSetStep('check1','error'); wizState.running = false; wizBtnBlock(false); return;
+			}
+			wizSetStep('check1','done'); wizSetStep('test','active');
+			wizStatus('Запуск теста...');
+			xpost(U_START, 'domain=' + encodeURIComponent(wizState.domain) + '&repeats=3&wait=2.5', function(r) {
+				if (r.indexOf('state=started') < 0) {
+					wizLog('Тест не запустился: ' + r.replace(/\s+/g,' ').slice(0,200));
+					wizSetStep('test','error'); wizState.running = false; wizBtnBlock(false); return;
+				}
+				wizLog('Тест запущен, идёт проверка стратегий (обычно 1–5 мин)...');
+				wizTestTimer = setInterval(wizTestPoll, 3000);
+				wizLogTimer = setInterval(function() {
+					xget(U_LOG + '?lines=400', function(l) {
+						var arr = l.split('\n'); var tail = arr.slice(-3).join(' | ');
+						if (tail) wizLog('... ' + tail.slice(0,200));
+					});
+				}, 6000);
+			});
+		});
+	}
+
+	function wizTestPoll() {
+		xget(U_STATUS, function(t) {
+			var mp = t.match(/progress=(\d+)\/(\d+)/);
+			var me = t.match(/elapsed=(\d+)/);
+			var md = t.match(/domain=([^\s\n]+)/);
+			if (mp && t.indexOf('state=running') >= 0) {
+				var line = 'Идёт тест — ' + mp[1] + '/' + mp[2] + ' проверок, прошло ' + (me ? me[1] : '?') + ' с, домен: ' + (md ? md[1] : wizState.domain);
+				if (line !== wizState.lastProg) { wizState.lastProg = line; wizStatus(line); wizLog(line); }
+			}
+			if (t.indexOf('state=done') >= 0) {
+				clearInterval(wizTestTimer); clearInterval(wizLogTimer); wizTestTimer=null; wizLogTimer=null;
+				wizStatus('Тест завершён'); wizState.lastProg = '';
+				wizSetStep('test','done'); wizAfterTest();
+			} else if (t.indexOf('state=error') >= 0) {
+				clearInterval(wizTestTimer); clearInterval(wizLogTimer); wizTestTimer=null; wizLogTimer=null;
+				wizLog('Тест завершился ошибкой: ' + t.replace(/\s+/g,' ').slice(0,200));
+				wizSetStep('test','error'); wizState.running=false; wizBtnBlock(false);
+			} else if (t.indexOf('state=stopped') >= 0) {
+				clearInterval(wizTestTimer); clearInterval(wizLogTimer); wizTestTimer=null; wizLogTimer=null;
+				wizLog('Тест остановлен.'); wizState.running=false; wizBtnBlock(false);
+			}
+		});
+	}
+
+	function wizAfterTest() {
+		wizSetStep(wizState.mode === 'full' ? 'podbor' : 'strategy','active');
+		xget(U_LOG + '?lines=4000', function(txt) {
+			var cls = '';
+			var list = [];
+			var lines = txt.split('\n');
+			var i, n = lines.length;
+			for (i = 0; i < n; i++) {
+				if (lines[i].indexOf('КЛАСС ТСПУ (TLS 1.3)') === 0 || lines[i].indexOf('КЛАСС ТСПУ (TLS 1.2)') === 0) {
+					cls = lines[i].replace(/^КЛАСС ТСПУ[^:]*:\s*/, '').trim(); break;
+				}
+			}
+			for (i = 0; i < n; i++) {
+				if (lines[i].indexOf('Рабочие стратегии') >= 0) {
+					for (var j = i+1; j < n; j++) {
+						var m = lines[j].match(/^\s*(\d+)\s*\[(TLS 1\.2 и 1\.3|только TLS 1\.2|только TLS 1\.3)\]:\s*(--.*)$/);
+						if (m) { list.push({ n: parseInt(m[1],10), label: m[2], strategy: m[3].trim() }); }
+					}
+					if (list.length) break;
+				}
+			}
+			if (!list.length) {
+				for (i = 0; i < n; i++) {
+					if (lines[i].indexOf('РЕКОМЕНДАЦИЯ (TLS 1.3)') >= 0 || lines[i].indexOf('РЕКОМЕНДАЦИЯ (TLS 1.2)') >= 0) {
+						if (lines[i+1] && lines[i+1].replace(/^\s+/,'').indexOf('--') === 0) { list.push({ n: 0, label: 'рекомендация', strategy: lines[i+1].trim() }); break; }
+					}
+				}
+			}
+			wizState.strategies = list;
+			wizSave();
+			if (!list.length) {
+				wizLog('Тест не нашёл рабочих строк.');
+				wizSetStep(wizState.mode === 'full' ? 'block' : 'validator','error'); wizState.running=false; wizBtnBlock(false); return;
+			}
+			wizState.rec = '';
+			wizState.selectedIndex = -1;
+			wizState.className = cls;
+			wizLog('Найдено рабочих строк: ' + list.length);
+			wizLog('Класс ТСПУ: ' + (cls || 'не определён'));
+			wizSetStep(wizState.mode === 'full' ? 'block' : 'validator','done');
+			wizState.testDone = { domain: wizState.domain, ts: new Date().getTime() };
+			wizSave();
+			if (wizState.mode === 'full') {
+				wizLog('Режим Расширенный: запускаю Подбор...');
+				wizNodes();
+			} else {
+				wizShowStrategies();
+			}
+		});
+	}
+
+	function wizShowStrategies() {
+		wizLog('WIZ_GEN: ' + (window.WIZ_GEN ? WIZ_GEN.length : 0));
+		if (!wizState.testDone || wizState.testDone.domain !== wizState.domain) {
+			wizLog('Сначала выполните Тест для ' + wizState.domain + ' — затем выбирайте стратегию.');
+			wizStatus('Тест не выполнен');
+			return;
+		}
+		if (!window.WIZ_GEN || (WIZ_GEN.length < 11 && !wizState.genReloaded)) {
+			wizState.genReloaded = true;
+			var sc = document.createElement('script');
+			sc.src = '/luci-static/resources/tspu-test/wizard-gen.js?v=' + new Date().getTime();
+			sc.onload = function() { wizLog('wizard-gen.js загружен: ' + (window.WIZ_GEN ? WIZ_GEN.length : 0)); wizShowStrategies(); };
+			sc.onerror = function() { wizLog('wizard-gen.js не загрузился — показываю стратегии из отчёта'); wizState.genReloaded = true; wizShowStrategies(); };
+			document.head.appendChild(sc);
+			return;
+		}
+		if (window.WIZ_GEN && WIZ_GEN.length) {
+			var h = '';
+			h += '<div class="wiz-dim">Универсальные шаблоны Генератора (не из отчёта; проверяются валидатором).</div>';
+			for (var g = 0; g < WIZ_GEN.length; g++) {
+				var it = WIZ_GEN[g];
+				h += '<details style="margin:4px 0"><summary><label><input type="radio" name="wiz_gen" value="' + g + '" onchange="wizPickGen(' + g + ')"> <b>' + it.name + '</b></label></summary><pre style="white-space:pre-wrap">' + wizEsc(it.script) + '</pre></details>';
+			}
+			if (wizState.strategies && wizState.strategies.length) {
+				h += '<details style="margin:8px 0"><summary><b>Строки из отчёта Теста (' + wizState.strategies.length + ')</b></summary><div style="margin-top:4px">';
+				for (var i = 0; i < wizState.strategies.length; i++) {
+					var s = wizState.strategies[i];
+					h += '<label style="display:block;margin:2px 0"><input type="radio" name="wiz_strat" value="' + i + '" onchange="wizPickStrategy(' + i + ')"> <b>' + (s.n || '—') + '</b> [' + s.label + ']: <code>' + s.strategy.slice(0,120) + '</code></label>';
+				}
+				h += '</div></details>';
+			}
+			document.getElementById('wiz_strategies_list').innerHTML = h;
+			document.getElementById('wiz_strategies_card').style.display = '';
+			document.getElementById('wiz_strat_apply').disabled = false;
+			wizLog('Доступны 11 вариантов Генератора. Выберите вариант и нажмите «Проверить валидатором».');
+			return;
+		}
+		wizLog('Показаны строки из отчёта Теста.');
+		var list = wizState.strategies || [];
+		var html = '<div class="wiz-dim">Строки из отчёта Теста (подобраны под ваш ТСПУ).</div>';
+		for (var i = 0; i < list.length; i++) {
+			var s = list[i];
+			html += '<label style="display:block;margin:4px 0">' +
+				'<input type="radio" name="wiz_strat" value="' + i + '"' +
+				' onchange="wizPickStrategy(' + i + ')"> ' +
+				'<b>Строка ' + (s.n || '—') + '</b> [' + s.label + ']: <code>' + wizEsc(s.strategy) + '</code></label>';
+		}
+		document.getElementById('wiz_strategies_list').innerHTML = html || '<em>Список пуст</em>';
+		document.getElementById('wiz_strategies_card').style.display = '';
+		document.getElementById('wiz_strat_apply').disabled = false;
+		wizLog('Выберите стратегию и нажмите «Проверить валидатором» или «Применить без проверки».');
+	}
+
+	function wizPickStrategy(i) {
+		var list = wizState.strategies || [];
+		if (list[i]) wizState.rec = list[i].strategy;
+		wizState.selectedIndex = i;
+		wizSave();
+		wizLog('Выбрана строка ' + (list[i] ? list[i].n : '?') + ': ' + wizState.rec.slice(0,120));
+	}
+
+	function wizPickGen(g) {
+		if (window.WIZ_GEN && WIZ_GEN[g]) {
+			wizState.rec = WIZ_GEN[g].script;
+			wizState.selectedIndex = g;
+			wizSave();
+			wizLog('Выбран вариант: ' + WIZ_GEN[g].name);
+		}
+	}
+
+	var wizValTimer = null;
+	function wizValidateSelected() {
+		if (!wizState.rec || wizState.selectedIndex === -1) {
+			wizLog('Сначала выберите стратегию (кликните radio в списке).');
+			wizStatus('Стратегия не выбрана');
+			return;
+		}
+		wizLog('Валидация строки (2×, TLS 1.2+1.3)...');
+		wizState.running = true; wizBtnBlock(false);
+		document.getElementById('wiz_start').disabled = true;
+		document.getElementById('wiz_stop').disabled = false;
+		var body = 'text=' + encodeURIComponent(wizState.rec) +
+				   '&domain=' + encodeURIComponent(wizState.domain) +
+				   '&rep=2&utls=0';
+		xpost(U_VALSTART, body, function(r) {
+			if (r.indexOf('state=error') >= 0) {
+				wizLog('Валидатор не запустился: ' + r.replace(/\s+/g,' ').slice(0,200));
+				wizState.running = false; wizBtnBlock(false); document.getElementById('wiz_start').disabled = false; return;
+			}
+			wizValTimer = setInterval(wizValPoll, 3000);
+		});
+	}
+
+	function wizValPoll() {
+		xget(U_VALSTATUS, function(t) {
+			if (t.indexOf('state=done') >= 0) {
+				clearInterval(wizValTimer); wizValTimer = null;
+				xget(U_VALREPORT, function(rep) {
+					var verdict = 'неизвестно';
+					var lines = (rep || '').split('\n');
+					for (var i = lines.length - 1; i >= 0; i--) {
+						if (lines[i].indexOf('ИТОГ:') === 0) { verdict = lines[i].replace(/^ИТОГ:\s*/,''); break; }
+					}
+					wizState.valVerdict = verdict;
+					wizLog('Валидатор: ' + verdict);
+					wizAfterValidate();
+				});
+			} else if (t.indexOf('state=error') >= 0) {
+				clearInterval(wizValTimer); wizValTimer = null;
+				wizLog('Валидатор ошибка: ' + t.replace(/\s+/g,' ').slice(0,200));
+				wizState.running = false; wizBtnBlock(false); document.getElementById('wiz_start').disabled = false;
+			}
+		});
+	}
+
+	function wizAfterValidate() {
+		var v = wizState.valVerdict || '';
+		var ok = v.indexOf('полностью подтверждена') >= 0 || v.indexOf('частично подтверждена') >= 0 || v.indexOf('РАБОТАЕТ В РЕАЛЬНОМ ТРАФИКЕ') >= 0;
+		if (ok) {
+			wizLog('Валидатор подтвердил — применяю.');
+			wizState.running = false; wizBtnBlock(false);
+			wizAfterRec();
+			return;
+		}
+		if (!ok && (v.indexOf('многоступенчатая') >= 0 || v.indexOf('Недостаточно данных') >= 0)) {
+			wizLog('Валидатор не проверяет многоступенчатые circular-стратегии — предлагаю применить и проверить прод-пробой.');
+			wizState.running = false; wizBtnBlock(false);
+			wizAfterRec(); return;
+		}
+		wizLog('Валидатор НЕ подтвердил строку: ' + v.slice(0,200));
+		var html = '<p>Выбранная строка не прошла валидатор.</p>' +
+			'<p><button class="wiz-btn" onclick="wizValidateSelected()">Проверить другую строку</button> ' +
+			'<button class="wiz-btn secondary" onclick="wizAfterRec()">Всё равно применить</button> ' +
+			'<a class="wiz-btn secondary" href="/cgi-bin/luci/admin/services/tspu-test">Генератор (варианты 8–11)</a></p>' +
+			'<p class="wiz-dim">Часто помогает «Дробилка» (вариант 5/8/9) или «Универсальная-2» (11) во вкладке «Генератор стратегий».</p>';
+		document.getElementById('wiz_result_body').innerHTML = html;
+		document.getElementById('wiz_result').style.display = '';
+		wizSetStep('result','error');
+		wizState.running = false; wizBtnBlock(false);
+		document.getElementById('wiz_start').disabled = false;
+	}
+
+	var wizNodesTimer = null, wizNodesT0 = 0;
+	function wizNodesStart() {
+		wizLog('Подбор: слушание сети 120 с, затем прогон кандидатов (20–40 мин). Откройте 2–3 видео YouTube на телефоне/ПК.');
+		wizLog('Во время слушания Zapret2 работает. На этапе прогона кандидатов он будет временно остановлен.');
+		function startYt() {
+			var startAttempt = 0;
+			function sendYtStart() {
+				startAttempt++;
+				xpost(U_YTSTART, 'sec=120', function(r) {
+					r = r || '';
+					var busy = r.indexOf('Сейчас нельзя: идёт тест TSPU test') >= 0 || r.indexOf('state=error msg=идёт тест, валидация, подбор или транспорт') >= 0;
+					if (busy && startAttempt < 15) {
+						if (startAttempt === 1) {
+							wizLog('Предыдущий Тест ещё завершает работу. Ожидаю освобождения ресурсов...');
+						}
+						wizStatus('Ожидание завершения предыдущего Теста (' + startAttempt + '/15)...');
+						setTimeout(sendYtStart, 2000);
+						return;
+					}
+					if (r.indexOf('state=error') >= 0 || busy) {
+						wizLog('Подбор не запустился: ' + r.replace(/\s+/g, ' ').slice(0, 250));
+						wizStatus('Подбор не запустился');
+						wizSetStep('podbor', 'error');
+						wizState.running = false;
+						wizBtnBlock(false);
+						document.getElementById('wiz_start').disabled = false;
+						wizSave();
+						return;
+					}
+					wizLog('Подбор запущен: слушание сети 120 с. Откройте 2–3 видео YouTube.');
+					wizStatus('Подбор: слушание сети 120 с — откройте видео YouTube');
+					wizNodesT0 = new Date().getTime();
+					wizNodesTimer = setInterval(function() {
+						xget(U_YTSTATUS, function(t) {
+							var yl = wizYtLines(t), last = yl.last;
+							if (t.indexOf('Подбор завершён') >= 0 || t.indexOf('Готовый блок') >= 0 || t.indexOf('Подбор не собрал') >= 0 || t.indexOf('трудных узлов нет') >= 0 || t.indexOf('Подбор завершился ошибкой') >= 0) {
+								clearInterval(wizNodesTimer); wizNodesTimer = null;
+								wizStatus('Подбор завершён');
+								wizLog('Подбор завершён: ' + last.replace(/^\s+/, '').slice(0, 150));
+								wizYtBlockFetch();
+							} else if (new Date().getTime() - wizNodesT0 > 7200000) {
+								clearInterval(wizNodesTimer); wizNodesTimer = null;
+								wizLog('Подбор: таймаут 120 мин — забираю что есть.');
+								wizStatus('Подбор: таймаут');
+								wizYtBlockFetch();
+							} else if (last) {
+								if (yl.prog) { wizStatus(yl.prog.slice(0, 200)); wizLog('... ' + yl.prog.slice(0, 160)); }
+								else { wizStatus(('Подбор: ' + last).slice(0, 200)); wizLog('... ' + last.slice(0, 150)); }
+								if (yl.cur) wizLog('... ' + yl.cur.slice(0, 160));
+							}
+						});
+					}, 10000);
+				});
+			}
+			sendYtStart();
+		}
+		xget(U_YTSTATUS, function(st) {
+			if (st.indexOf('ЭТАП') >= 0 || st.indexOf('Осталось примерно') >= 0 || st.indexOf('Подбор идёт') >= 0) {
+				if (!confirm('Подбор уже идёт. Остановить и начать заново?')) {
+					wizLog('Подбор уже идёт — не трогаю.'); wizState.running = false; wizBtnBlock(false);
+					document.getElementById('wiz_start').disabled = false; return;
+				}
+				xpost(U_YTSTOP, '', function() {
+					startYt();
+				});
+			} else {
+				startYt();
+			}
+		});
+	}
+
+	var wizYtTimer = null, wizYtT0 = 0;
+	var U_TRA = '/cgi-bin/luci/admin/services/tspu-test/transport';
+
+	function wizYtBlockFetch() {
+		var tries = 0;
+		function tryFetch() {
+			xget(U_YTBLOCK, function(b) {
+				b = (b || '').replace(/^\s+|\s+$/g, '');
+				var valid = b !== '' && b.indexOf('Блока ещё нет') < 0 && b.indexOf('state=error') < 0 && b.indexOf('<!DOCTYPE') < 0 && b.indexOf('<html') < 0 && b.indexOf('--lua-desync=circular') >= 0 && b.indexOf('strategy=') >= 0;
+				if (valid) {
+					wizState.block = b;
+					wizLog('Блок получен (попытка ' + (tries + 1) + ')');
+					wizSetStep('block','done');
+					wizAfterRec();
+					return;
+				}
+				tries++;
+				if (tries < 10) {
+					wizStatus('Ожидание блока... (' + tries + '/10)');
+					setTimeout(tryFetch, 2000);
+					return;
+				}
+				wizLog('Подбор не собрал блок (10 попыток, last_block.txt пуст)');
+				xget(U_YTSTATUS, function(st) {
+					if (st.indexOf('Трудных узлов нет') >= 0 || st.indexOf('трудных узлов нет') >= 0 || st.indexOf('мягкий') >= 0) {
+						wizState.blockFailed = true;
+						var htmlM = '<p>Подбор не нашёл трудных узлов — все узлы «мягкие» (hello-тест проходит любой стратегией).</p>' +
+							'<p class="wiz-dim">Это НЕ гарантирует видео: data-фаза (длинный поток) может резаться адаптивным ТСПУ. Попробуйте:</p>' +
+							'<p class="wiz-dim">1. Универсальные 8–11 (badsum на data-фазе);<br>2. Дробилку (вариант 5);<br>3. Проверить «Транспорт» (ipdrop?).</p>';
+						document.getElementById('wiz_result_body').innerHTML = htmlM;
+						document.getElementById('wiz_result').style.display = '';
+						wizSetStep('result','error'); wizState.running = false; wizBtnBlock(false);
+						document.getElementById('wiz_start').disabled = false;
+						document.getElementById('wiz_stop').disabled = true;
+						return;
+					}
+					wizState.blockFailed = true;
+					wizYtTransport();
+				});
+			});
+		}
+		tryFetch();
+	}
+
+	function wizYtTransport() {
+		xpost(U_TRA, 'act=start', function() {
+			var traTimer = setInterval(function() {
+				xpost(U_TRA, 'act=status', function(t) {
+					var head = t.split('\n')[0].replace(/^\s+/,'');
+					if (head.indexOf('state=done') !== 0 && head.indexOf('state=idle') !== 0) return;
+					clearInterval(traTimer);
+					if (t.indexOf('ipdrop') >= 0) {
+						wizState.applySkipped = true;
+						wizState.blockFailed = true;
+						wizState.ipdropDetected = true;
+						wizLog('Транспорт: ipdrop — нужен туннель');
+					} else {
+						wizLog('Транспорт: попробуйте варианты 8–11 (Генератор)');
+					}
+					wizSetStep('prod','done');
+					wizAfterProd();
+				});
+			}, 5000);
+		}, 60000, function() {
+			wizLog('Транспорт: недоступен — попробуйте варианты 8–11 (Генератор)');
+			wizSetStep('prod','done');
+			wizAfterProd();
+		});
+	}
+
+	function wizYtLines(t) {
+		var arr = t.split('\n'), prog = '', cur = '', last = '';
+		for (var k = 0; k < arr.length; k++) {
+			var s = arr[k].replace(/^\s+/, '');
+			if (!s) continue; last = s;
+			if (s.indexOf('Осталось примерно') >= 0) prog = s;
+			if (s.indexOf('Сейчас тестируется') >= 0) cur = s;
+		}
+		return { prog: prog, cur: cur, last: last };
+	}
+
+	function wizNodes() {
+		wizModal(
+			'Сейчас начнётся слушание сети 120 с, затем прогон кандидатов (20–40 мин).\n\nОткройте 2–3 видео YouTube на телефоне/ПК.\n\nВо время слушания Zapret2 должен работать. На этапе прогона кандидатов он будет временно остановлен.\n\nНачать?',
+			function() { wizNodesStart(); },
+			function() {
+				wizLog('Пользователь отменил запуск Подбора. Отчёт Теста сохранён — его можно использовать при следующем запуске.');
+				wizSetStep('podbor', 'pending');
+				wizState.running = false;
+				wizBtnBlock(false);
+				wizSave();
+			}
+		);
+	}
+
+	function wizYtStart() {
+		wizLog('Подбор: слушание + прогон кандидатов (20–40 мин); Zapret2 выключен');
+		xpost(U_YTSTART, 'sec=180', function(r) {
+			if (r.indexOf('state=started') < 0) {
+				wizLog('Подбор не запустился: ' + r.replace(/\s+/g,' ').slice(0,200));
+				wizSetStep('podbor','error'); wizState.running=false; wizBtnBlock(false); return;
+			}
+			wizYtT0 = new Date().getTime();
+			wizYtTimer = setInterval(function() {
+				xget(U_YTSTATUS, function(t) {
+					var yl = wizYtLines(t);
+					if (t.indexOf('Подбор завершён') >= 0 || t.indexOf('Готовый блок') >= 0 || t.indexOf('Подбор не собрал') >= 0 || t.indexOf('трудных узлов нет') >= 0 || t.indexOf('Подбор завершился ошибкой') >= 0) {
+						clearInterval(wizYtTimer); wizYtTimer = null;
+						if (yl.last) wizLog('Подбор: ' + yl.last.slice(0,150));
+						wizYtBlockFetch();
+					} else if (new Date().getTime() - wizYtT0 > 7200000) {
+						clearInterval(wizYtTimer); wizYtTimer = null;
+						wizLog('Подбор: таймаут 120 мин — проверьте вкладку Подбор/Остановить.');
+						wizStatus('Подбор: таймаут 120 мин');
+						wizYtBlockFetch();
+					} else {
+						if (yl.prog) { wizStatus(yl.prog.slice(0,200)); wizLog('... ' + yl.prog.slice(0,160)); }
+						if (yl.cur) wizLog('... ' + yl.cur.slice(0,160));
+						if (!yl.prog && yl.last) { wizStatus(yl.last.slice(0,200)); wizLog('... ' + yl.last.slice(0,150)); }
+					}
+				});
+			}, 15000);
+		});
+	}
+
+	function wizAttach() {
+		wizLog('Подхватываю активный Подбор...');
+		wizState.running = true;
+		wizState.mode = 'full';
+		wizState.blockFailed = false;
+		wizState.ipdropDetected = false;
+		wizState.applyCancelled = false;
+		wizBtnBlock(false);
+		document.getElementById('wiz_start').disabled = true;
+		wizSetStep('check1','done'); wizSetStep('test','done');
+		wizSetStep('podbor','active');
+		wizNodesT0 = new Date().getTime();
+		wizNodesTimer = setInterval(function() {
+			xget(U_YTSTATUS, function(t) {
+				var yl = wizYtLines(t), last = yl.last;
+				if (t.indexOf('Подбор завершён') >= 0 || t.indexOf('Готовый блок') >= 0 || t.indexOf('Подбор не собрал') >= 0 || t.indexOf('трудных узлов нет') >= 0 || t.indexOf('Подбор завершился ошибкой') >= 0) {
+					clearInterval(wizNodesTimer); wizNodesTimer = null;
+					wizState.running = false;
+					wizBtnBlock(false);
+					document.getElementById('wiz_start').disabled = false;
+					xget(U_YTBLOCK, function(b) {
+						b = (b || '').replace(/^\s+|\s+$/g, '');
+						var valid = b.indexOf('--lua-desync=circular') >= 0 && b.indexOf('strategy=') >= 0 && b.indexOf('state=error') < 0;
+						if (valid) {
+							wizState.block = b;
+							wizState.mode = 'full';
+							if (!wizState.domain) { wizState.domain = (document.getElementById('wiz_domain').value || 'www.youtube.com').replace(/^\s+|\s+$/g, ''); }
+							wizStatus('Подбор завершён — блок готов');
+							wizLog('Подбор завершён. Готовый блок восстановлен. Можно продолжить без повторного теста — нажмите «Начать».');
+						} else {
+							wizStatus('Подбор завершён (эта вкладка — наблюдатель)');
+							wizLog('Подбор завершён. Блок не получен — нажмите «Начать» для повторного Тест + Подбор.');
+						}
+					});
+				} else if (new Date().getTime() - wizNodesT0 > 7200000) {
+					clearInterval(wizNodesTimer); wizNodesTimer = null;
+					wizLog('Подбор: таймаут 120 мин.');
+					wizStatus('Подбор: таймаут (эта вкладка — наблюдатель)');
+					wizState.running = false;
+					wizBtnBlock(false);
+					document.getElementById('wiz_start').disabled = false;
+				} else if (last) {
+					if (yl.prog) { wizStatus(yl.prog.slice(0,200)); wizLog('... ' + yl.prog.slice(0,160)); } else if (last) { wizStatus(('Подбор: ' + last).slice(0,200)); wizLog('... ' + last.slice(0,150)); }
+					if (yl.cur) wizLog('... ' + yl.cur.slice(0,160));
+				}
+			});
+		}, 10000);
+	}
+
+	function wizAfterRec() {
+		wizSetStep('apply','active');
+		var dom = wizState.domain.toLowerCase();
+		var isYt = dom.indexOf('youtube') >= 0 || dom.indexOf('googlevideo') >= 0;
+		if (!isYt) {
+			wizLog('Мастер применяет стратегии только для YouTube. Для другого домена откройте вкладку «Генератор стратегий» и примените строку вручную.');
+			wizSetStep('apply','done');
+			wizState.applySkipped = true;
+			wizAfterProd(); return;
+		}
+		if (wizState.mode === 'full' && wizState.block) {
+			if (!confirm('Применить блок circular? Профиль Zapret2 будет заменён')) {
+				wizLog('Применение блока отменено.');
+				wizState.applyCancelled = true; wizSetStep('apply','done'); wizAfterProd(); return;
+			}
+			xpost(U_YTAPPLY, '', function(r) {
+				if (r.indexOf('state=ok') >= 0) {
+					wizLog('Блок применён.'); wizSetStep('apply','done');
+					wizSave();
+					wizLog('Пауза 2 с перед прод-пробой...');
+					setTimeout(function() { wizLog('Вызов wizRunProd (блок)'); wizRunProd(); }, 2000);
+				} else {
+					wizLog('Ошибка применения блока: ' + r.replace(/\s+/g,' ').slice(0,200));
+					wizSetStep('apply','error'); wizState.running = false; wizBtnBlock(false);
+				}
+			});
+			return;
+		}
+		if (!wizState.rec) { wizLog('Стратегия не выбрана — применять нечего.'); return; }
+		if (!confirm('Применить стратегию? Текущий профиль Zapret2 будет заменён (бэкап + автооткат при ошибке).')) {
+			wizLog('Применение отменено.');
+			wizState.applyCancelled = true; wizSetStep('apply','done'); wizAfterProd(); return;
+		}
+		var body = 'label=wizard&domain=' + encodeURIComponent(wizState.domain) +
+				   '&script=' + encodeURIComponent(wizState.rec) + '&hostlist=youtube&l3=ipv4';
+		xpost(U_APPLY, body, function(r) {
+			if (r.indexOf('state=ok') >= 0) {
+				document.getElementById('wiz_strategies_card').style.display = 'none';
+				wizLog('Стратегия применена.'); wizSetStep('apply','done');
+				wizSave();
+				wizLog('Пауза 2 с перед прод-пробой...');
+				setTimeout(function() { wizLog('Вызов wizRunProd'); wizRunProd(); }, 2000);
+			} else {
+				wizLog('Ошибка применения (полный ответ): ' + r.replace(/\s+/g,' ').slice(0,600));
+				wizSetStep('apply','error'); wizState.running=false; wizBtnBlock(false);
+			}
+		});
+	}
+
+	var wizProdTimer = null;
+	function wizRunProd() {
+		wizSetStep('prod','active');
+		wizLog('Прод-проба 30 с: проверяю стабильность стратегии под нагрузкой...');
+		wizLog('wizRunProd: отправка U_PRODSTART...');
+		xpost(U_PRODSTART, 'domain=' + encodeURIComponent(wizState.domain) + '&dur=30', function(r) {
+			wizLog('U_PRODSTART ответ: ' + r.replace(/\s+/g,' ').slice(0,120));
+			if (r.indexOf('state=started') < 0) {
+				wizLog('Прод-проба не запустилась: ' + r.replace(/\s+/g,' ').slice(0,150));
+				wizState.prod = {ok:0, fail:0, first_fail:0}; wizSetStep('prod','error'); wizAfterProd(); return;
+			}
+			wizLog('Прод-проба запущена, жду 30 с...');
+			wizProdTimer = setInterval(function() {
+				xget(U_PRODSTATUS, function(t) {
+					if (t.indexOf('state=done') >= 0) {
+						clearInterval(wizProdTimer); wizProdTimer = null;
+						var m = t.match(/ok=(\d+)\s+fail=(\d+)/);
+						var f = t.match(/first_fail=(\d+)/);
+						wizState.prod = { ok: m ? parseInt(m[1],10) : 0, fail: m ? parseInt(m[2],10) : 0, first_fail: f ? parseInt(f[1],10) : 0 };
+						wizLog('Прод-проба: OK=' + wizState.prod.ok + ', отказов=' + wizState.prod.fail + ', первый отказ на ' + wizState.prod.first_fail + ' с');
+						wizSetStep('prod','done'); wizAfterProd();
+					}
+				});
+			}, 3000);
+		});
+	}
+
+	function wizAfterProd() {
+		if (wizState.ipdropDetected) {
+			var htmlIp = '<p>Транспорт: ipdrop — узлы закрыты адресно. Стратегии nfqws2 не помогут.</p>' +
+				'<p class="wiz-dim">Включите WARP (Cloudflare) на телефоне/ТВ/ПК или другой туннель. nfqws2 оставьте для SNI-фронтов (www.youtube.com).</p>';
+			document.getElementById('wiz_result_body').innerHTML = htmlIp;
+			document.getElementById('wiz_result').style.display = '';
+			wizSetStep('result','error'); wizState.running = false; wizBtnBlock(false);
+			document.getElementById('wiz_start').disabled = false;
+			document.getElementById('wiz_stop').disabled = true;
+			return;
+		}
+		if (wizState.blockFailed) {
+			wizState.applySkipped = true;
+			wizState.prod = {ok:0, fail:0, first_fail:0};
+			var html0 = '<p>Подбор не собрал блок circular.</p>' +
+				'<p class="wiz-dim">Если в отчёте «Трудных узлов нет» — все узлы мягкие (hello проходит), но видео может резаться data-фазой. Попробуйте Универсальные 8–11, Дробилку (5) или проверьте «Транспорт».</p>' +
+				'<p class="wiz-dim">Если ipdrop — нужен WARP/туннель.</p>';
+			document.getElementById('wiz_result_body').innerHTML = html0;
+			document.getElementById('wiz_result').style.display = '';
+			wizSetStep('result','error'); wizState.running = false; wizBtnBlock(false);
+			document.getElementById('wiz_start').disabled = false;
+			document.getElementById('wiz_stop').disabled = true;
+			return;
+		}
+		if (wizState.applyCancelled) {
+			var htmlC = '<p>Применение стратегии отменено пользователем. Стратегия не применена.</p>' +
+				'<p class="wiz-dim">Выберите другую стратегию или примените вручную во вкладке «Генератор стратегий».</p>';
+			if (wizState.mode === 'full' && wizState.block) {
+				htmlC += '<p><button class="wiz-btn" type="button" onclick="wizAfterRec()">Применить блок ещё раз</button> ';
+				htmlC += '<button class="wiz-btn secondary" type="button" onclick="wizBackToStrategies()">Выбрать другую стратегию</button></p>';
+				htmlC += '<p class="wiz-dim">Блок из Подбора: <code>' + wizState.block.slice(0,200) + '…</code></p>';
+			}
+			document.getElementById('wiz_result_body').innerHTML = htmlC;
+			document.getElementById('wiz_result').style.display = '';
+			wizSetStep('result','error'); wizState.running = false; wizBtnBlock(false);
+			document.getElementById('wiz_start').disabled = false;
+			document.getElementById('wiz_stop').disabled = true;
+			return;
+		}
+		var sc = document.getElementById('wiz_strategies_card'); if (sc) sc.style.display = 'none';
+		wizSetStep('result','active');
+		var p = wizState.prod || {ok:0, fail:0, first_fail:0};
+		var verdict;
+		if (wizState.applySkipped) {
+			verdict = 'Стратегия найдена, но не применена (не YouTube или отказ). Примените вручную во вкладке «Генератор стратегий».';
+		} else if (p.ok > 0 && p.fail === 0) {
+			verdict = 'HTTP-соединения работают (прод-проба OK). Это НЕ гарантирует видео: откройте видео в Инкогнито или вкладку «Проверить на устройстве».';
+		} else if (p.fail > 0 && p.ok >= 20) {
+			verdict = 'Есть флап (' + p.fail + ' отказов из ' + (p.ok+p.fail) + '): стратегия в целом работает, но нестабильна. Попробуйте другой вариант (8–11) или повторите пробу.';
+		} else if (p.fail > 0 && p.first_fail >= 10) {
+			verdict = 'ТСПУ адаптивный: под нагрузкой режет новые соединения. Попробуйте варианты 8–11 (Генератор) или туннель.';
+		} else if (p.fail > 0) {
+			verdict = 'Стратегия не держится: смотрите «Транспорт» (ipdrop?) и попробуйте дробилку (Генератор) или WARP.';
+		} else {
+			verdict = 'Прод-проба не дала результата — откройте вкладку «Тест» и проверьте отчёт.';
+		}
+		var html = '<p>' + verdict + '</p>';
+		if (wizState.mode === 'full') {
+			var stBlock = wizState.block ? 'получен' : 'отсутствует';
+			var stApply = wizState.applyCancelled ? 'отменено' : (wizState.applySkipped ? 'пропущено' : (p.ok > 0 ? 'успешно' : 'ошибка'));
+			var stRemap = wizState.remapResult ? wizState.remapResult.toUpperCase() : 'не запускался';
+			html += '<p style="color:#9aa4ad;font-size:13px"><b>Итог Расширенного:</b></p>';
+			html += '<p style="color:#9aa4ad;font-size:13px">Подбор: завершён &nbsp;|&nbsp; Блок: ' + stBlock + ' &nbsp;|&nbsp; Применение: ' + stApply + '</p>';
+			html += '<p style="color:#9aa4ad;font-size:13px">Прод-проба: OK=' + p.ok + ', отказов=' + p.fail + ', первый отказ на ' + p.first_fail + ' с</p>';
+			html += '<p style="color:#9aa4ad;font-size:13px">GGC-ремап: ' + stRemap + '</p>';
+			if (stRemap === 'не запускался') {
+				html += '<p style="color:#9aa4ad;font-size:13px">Ремап — необязательный этап: если видео идёт через живой кэш провайдера, можно не применять.</p>';
+			}
+		} else {
+			html += '<p style="color:#9aa4ad;font-size:13px">Класс ТСПУ: ' + (wizState.className || 'не определён') + '</p>';
+			html += '<p style="color:#9aa4ad;font-size:13px">Прод-проба: OK=' + p.ok + ', отказов=' + p.fail + ', первый отказ на ' + p.first_fail + ' с</p>';
+			html += '<p style="color:#9aa4ad;font-size:13px">Строка: <code>' + (wizState.rec || '—') + '</code></p>';
+		}
+		if (wizState.mode === 'full' && !wizState.applySkipped) {
+			html += '<p><button class="wiz-btn secondary" type="button" id="wiz_remap_btn" onclick="wizRemap()">Применить GGC-ремап</button> ';
+			html += '<button class="wiz-btn secondary" type="button" onclick="wizRemapOff()">Снять GGC-ремап</button></p>';
+		}
+		if (!wizState.applySkipped) {
+			html += '<p><button class="wiz-btn" type="button" onclick="wizBackToStrategies()">Выбрать другую стратегию</button> <button class="wiz-btn secondary" type="button" onclick="wizUndoApply()">Вернуть профиль Zapret2</button></p>';
+		}
+		var res = document.getElementById('wiz_result');
+		document.getElementById('wiz_result_body').innerHTML = html;
+		res.style.display = '';
+		wizLog('ИТОГ: ' + verdict);
+		wizSetStep('result','done');
+		wizSave();
+		wizState.running = false; wizBtnBlock(false);
+		document.getElementById('wiz_start').disabled = false;
+	}
+
+	function wizRemap() {
+		var btn = document.getElementById('wiz_remap_btn');
+		if (btn) btn.disabled = true;
+		wizLog('Ремап: генерация записей...');
+		xpost(U_YTREMAP, '', function(r) {
+			var mfam = r.match(/Сгенерировано семейств:\s*(\d+)/);
+			var mrec = r.match(/всего записей rr1\.\.rr12:\s*(\d+)/) || r.match(/записей:\s*(\d+)/);
+			var m2 = r.match(/(\d+)\s+записей/);
+			var n = mrec ? parseInt(mrec[1],10) : (mfam ? parseInt(mfam[1],10) : (m2 ? parseInt(m2[1],10) : 0));
+			wizLog('Ремап: найдено записей: ' + n);
+			if (!confirm('Найдено: ' + (mfam ? 'семейств ' + mfam[1] + ', ' : '') + 'записей ' + n + '. Применить GGC-ремап? (IP GGC ротируются — если через 5–10 мин check покажет dead, снимите ремап)')) {
+				wizLog('Ремап отменён.');
+				if (btn) btn.disabled = false;
+				return;
+			}
+			xpost(U_YTREMAPAPPLY, '', function(a) {
+				if (a.indexOf('state=ok') >= 0 || a.indexOf('Ремап применён') >= 0) {
+					wizLog('Ремап применён.');
+				} else {
+					wizLog('Ошибка ремапа: ' + a.replace(/\s+/g,' ').slice(0,200));
+				}
+				xget(U_YTREMAPSTATUS, function(s) {
+					var st = 'error';
+					if (s.indexOf('state=ok') >= 0) st = 'ok';
+					else if (s.indexOf('state=warn') >= 0) st = 'warn';
+					else if (s.indexOf('state=dead') >= 0) st = 'dead';
+					wizState.remapResult = st;
+					wizSave();
+					wizLog('Статус ремапа: ' + st);
+					if (st === 'dead') {
+						wizLog('Ремап закрепил мёртвые IP. Рекомендуется снять ремап.');
+						if (confirm('Ремап закрепил мёртвые IP. Снять ремап сейчас?')) {
+							wizRemapOff();
+						}
+					} else if (st === 'warn') {
+						wizLog('Ремап применён, но есть предупреждения (часть IP недоступна). Рекомендуется проверить «Транспорт» или снять ремап.');
+					} else if (st === 'ok') {
+						wizLog('Ремап применён и проверен — все закреплённые IP живы.');
+					} else {
+						wizLog('Ремап применён, но проверка не дала результата. Проверьте «Транспорт» вручную.');
+					}
+					if (btn) btn.disabled = false;
+				});
+			}, 120000);
+		}, 120000);
+	}
+
+	function wizRemapOff() {
+		wizLog('Ремап: снятие...');
+		xpost('/cgi-bin/luci/admin/services/tspu-test/ytremapoff', '', function(a) {
+			wizLog('Ремап снят: ' + a.replace(/\s+/g,' ').slice(0,120));
+		}, 120000);
+	}
+
+	function wizBackToStrategies() {
+		document.getElementById('wiz_result').style.display = 'none';
+		wizState.running = false;
+		wizState.applySkipped = false;
+		wizState.applyCancelled = false;
+		wizState.blockFailed = false;
+		wizState.ipdropDetected = false;
+		wizShowStrategies();
+	}
+
+	function wizUndoApply() {
+		if (!confirm('Вернуть профиль Zapret2 (удалить секцию tspu_test)?')) return;
+		xpost('/cgi-bin/luci/admin/services/tspu-test/applyzapret', 'label=wizard&domain=' + encodeURIComponent(wizState.domain) + '&script=' + encodeURIComponent('@REMOVE@') + '&l3=ipv4', function(a) {
+			wizLog('Профиль возвращён: ' + a.replace(/\s+/g,' ').slice(0,120));
+		}, 120000);
+	}
+
+	function wizStop() {
+		if (wizValTimer) { clearInterval(wizValTimer); wizValTimer = null; xpost(U_VALSTOP, '', function(){}); }
+		if (wizNodesTimer) { clearInterval(wizNodesTimer); wizNodesTimer = null; xpost(U_YTSTOP, '', function(){}); }
+		if (wizProdTimer) { clearInterval(wizProdTimer); wizProdTimer = null; xpost(U_PRODSTOP, '', function(){}); }
+		if (wizTestTimer) { clearInterval(wizTestTimer); wizTestTimer = null; }
+		if (wizLogTimer) { clearInterval(wizLogTimer); wizLogTimer = null; }
+		xpost(U_STOP, '', function(t) { wizLog('Остановка: ' + t.replace(/\s+/g,' ').slice(0,120)); });
+		wizState.running = false; wizBtnBlock(false);
+		wizSetStep('result','pending');
+	}
+
+	function wizDetails() {
+		xget(U_LOG + '?lines=1000', function(t) {
+			if (t.indexOf('<!DOCTYPE') >= 0 || t.indexOf('<html') >= 0) { wizLog('Лог недоступен (LuCI вернул HTML).'); return; }
+			wizLog('--- последние строки лога ---');
+			wizLog(t.slice(-3000));
+		});
+	}
+
+	function wizSave() {
+		try { localStorage.setItem('tspu_wizard_v1', JSON.stringify(wizState)); } catch(e) {}
+	}
+	function wizReset() {
+		try { localStorage.removeItem('tspu_wizard_v1'); } catch(e) {}
+		location.reload();
+	}
+	function wizContinue() {
+		if (!wizState.testDone) {
+			wizLog('Тест не выполнялся — нажмите Начать');
+		} else if (wizState.strategies && wizState.strategies.length) {
+			wizShowStrategies();
+			wizLog('Список стратегий восстановлен.');
+		} else {
+			wizLog('Список стратегий пуст — нажмите «Начать» заново.');
+		}
+		document.getElementById('wiz_continue').style.display = 'none';
+		document.getElementById('wiz_reset').style.display = 'none';
+		document.getElementById('wiz_start').disabled = false;
+	}
+	function wizLoad() {
+		try {
+			var s = localStorage.getItem('tspu_wizard_v1');
+			if (!s) return;
+			var st = JSON.parse(s);
+			if (st && st.testDone) {
+				xget(U_LOG + '?lines=4000', function(lt) {
+					if (lt.indexOf('Рабочие стратегии') < 0 && lt.indexOf('КЛАСС ТСПУ') < 0) {
+						wizLog('Серверный отчёт Теста отсутствует (перезагрузка роутера?) — сбрасываю testDone.');
+						wizState.testDone = null; wizState.strategies = []; wizSave();
+					}
+				});
+			}
+			if (st && st.testDone && st.testDone.domain === st.domain && (new Date().getTime() - st.testDone.ts) < 1800000) {
+				wizState = st; wizState.running = false;
+				var mf = document.getElementById('wiz_mode_fast');
+				var mfull = document.getElementById('wiz_mode_full');
+				if (st.mode === 'full' && mfull && !mfull.disabled) { mfull.checked = true; mf.checked = false; }
+				else if (mf) { mf.checked = true; }
+				wizStepsRender(wizState.mode || 'fast');
+				document.getElementById('wiz_domain').value = st.domain || 'www.youtube.com';
+				document.getElementById('wiz_continue').style.display = '';
+				document.getElementById('wiz_reset').style.display = '';
+				wizLog('Найдено незавершённое состояние: домен ' + st.domain + '. Нажмите «Продолжить» или «Сбросить».');
+				if (st.strategies && st.strategies.length) {
+					wizState.strategies = st.strategies;
+					if (st.rec) wizState.rec = st.rec;
+					wizShowStrategies();
+					wizLog('Восстановлен список стратегий (' + st.strategies.length + '). Выберите строку и проверьте.');
+					var cc = document.getElementById('wiz_continue'); if (cc) cc.style.display = 'none';
+					var rr = document.getElementById('wiz_reset'); if (rr) rr.style.display = 'none';
+				}
+			} else {
+				try { localStorage.removeItem('tspu_wizard_v1'); } catch(e) {}
+			}
+		} catch(e) {}
+		xget(U_YTSTATUS, function(t) {
+			if (t.indexOf('ЭТАП') >= 0 || t.indexOf('Осталось примерно') >= 0 || t.indexOf('Подбор идёт') >= 0) {
+				wizAttach();
+			}
+		});
+	}
+
+	wizLoad();
+	wizModeSync();
+	wizStepsRender(wizState.mode || 'fast');
+</script>
+
+<%+footer%>

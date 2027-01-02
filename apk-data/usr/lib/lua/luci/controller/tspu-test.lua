@@ -15,10 +15,15 @@ function index()
 		template("tspu-test/test"), _("TSPU test"), 65)
 	page.dependent = false
 
+	-- Мастер настройки (каркас 3.3): домен → шаги → применение.
+	local wizpage = entry({"admin", "services", "tspu-test", "wizard"},
+		template("tspu-test/wizard"), _("Мастер настройки (beta)"), 66)
+	wizpage.dependent = true
+
 	-- Отдельная лёгкая страница для телефона/ТВ (3.2): DNS/TLS/видео
 	-- измеряются в браузере устройства, роутер только принимает отчёт.
 	local devpage = entry({"admin", "services", "tspu-test", "device"},
-		template("tspu-test/device"), _("Проверить устройство"), 66)
+		template("tspu-test/device"), _("Проверить устройство"), 67)
 	devpage.dependent = true
 
 	-- Read-only эндпоинты (опрос/скачивание) остаются доступны по GET:
@@ -233,6 +238,11 @@ end
 function action_transport()
 	local http = luci.http
 	local act = tostring(http.formvalue("act") or "")
+	if act == "stop" then
+		http.prepare_content("text/plain; charset=utf-8")
+		http.write(luci.sys.exec("/usr/bin/tspu-test transport stop 2>&1"))
+		return
+	end
 	if act ~= "start" then act = "" end
 	local cmd = string.format("/usr/bin/tspu-test transport '%s'", act)
 	-- --no-stop оставляет Zapret2 включённым на время замера (иначе
@@ -637,11 +647,13 @@ function action_download()
 		http.write("Файл лога не найден. Он создаётся после первого запуска теста.")
 		return
 	end
-	local data = h:read("*a")
-	h:close()
-	if data == "" then
+	-- Чанковое чтение: логи могут быть крупными, h:read("*a") держал бы весь
+	-- файл в памяти uhttpd. Читаем порциями по 16 КБ и сразу пишем в ответ.
+	local data = h:read(16384)
+	if data == nil or data == "" then
 		-- Пустой лог = blockcheck2 ещё пишет (краткий лог появляется в конце прогона).
 		-- 200 вместо 404: браузер показывает текст, а не «ошибка»
+		h:close()
 		http.header("Content-Disposition", 'attachment; filename="' .. spec.name .. '"')
 		http.prepare_content("text/plain; charset=utf-8")
 		http.write("Лог ещё пишется (идёт проверка адаптивности или завершение прогона) — подождите несколько секунд и скачайте снова.")
@@ -651,6 +663,12 @@ function action_download()
 		'attachment; filename="' .. spec.name .. '"')
 	http.prepare_content("text/plain; charset=utf-8")
 	http.write(data)
+	while true do
+		data = h:read(16384)
+		if data == nil or data == "" then break end
+		http.write(data)
+	end
+	h:close()
 end
 
 local function arg_clean(value, pattern, default)
@@ -722,8 +740,16 @@ function action_clear()
 end
 
 function action_log()
-	luci.http.prepare_content("text/plain; charset=utf-8")
-	luci.http.write(luci.sys.exec("/usr/bin/tspu-test log 2>&1"))
+	local http = luci.http
+	-- Опциональный хвост: ?lines=N -> tspu-test log N (tail -n N).
+	-- Без lines или нецифровое значение -> cat всего лога (валидация в CLI тоже есть).
+	local lines = tostring(http.formvalue("lines") or "")
+	local cmd = "/usr/bin/tspu-test log 2>&1"
+	if lines ~= "" and lines:match("^%d+$") then
+		cmd = "/usr/bin/tspu-test log " .. lines .. " 2>&1"
+	end
+	http.prepare_content("text/plain; charset=utf-8")
+	http.write(luci.sys.exec(cmd))
 end
 
 -- Применение готовой стратегии в /etc/config/zapret2 (запрос владельца проекта).
